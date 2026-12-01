@@ -240,3 +240,14 @@ dd { margin: 0; color: var(--muted); }
   #printArea { display: block !important; }
   #printArea svg { width: 100%; height: auto; display: block; page-break-after: always; break-after: page; }
 }
+
+/* Mixer */
+.mix-parts { display: flex; flex-direction: column; gap: 6px; max-height: 50vh; overflow: auto; margin-bottom: 10px; }
+.mix-row { display: grid; grid-template-columns: minmax(90px, 1fr) 2fr 44px auto auto; align-items: center; gap: 8px; }
+.mix-row.master { grid-template-columns: minmax(90px, 1fr) 2fr; margin-bottom: 8px; }
+.mix-row input[type=range] { width: 100%; }
+.mix-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mix-val { font-size: 12px; color: var(--muted, #666); text-align: right; }
+.mix-row .tool { min-width: 34px; }
+.mix-row .mix-m.on { background: #c62828; color: #fff; border-color: #c62828; }
+.mix-row .mix-s.on { background: #f9a825; color: #000; border-color: #f9a825; }

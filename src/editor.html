@@ -14,6 +14,7 @@
         <hr>
         <button data-cmd="exportXml">Exportar MusicXML <small>abre no MuseScore</small></button>
         <button data-cmd="exportMidi">Exportar MIDI</button>
+        <button data-cmd="exportWav">Exportar áudio (WAV)</button>
         <button data-cmd="print">Imprimir / salvar PDF (grade e partes)…</button>
         <hr>
         <button data-cmd="help">Atalhos e ajuda</button>
@@ -44,6 +45,7 @@
     <select class="btn view-select" id="viewSelect" title="Ver a grade ou uma parte" aria-label="Grade ou parte"></select>
     <span class="spacer"></span>
     <button class="btn play" data-cmd="play" title="Tocar / pausar (Espaço)" aria-label="Tocar">▶</button>
+    <button class="btn icon" data-cmd="mixer" title="Mixer, metrônomo e som" aria-label="Mixer">🎚</button>
     <label class="tempo" title="Andamento (semínimas por minuto)">♩=<input id="tempoInput" type="number" min="20" max="400" inputmode="numeric"></label>
     <div class="zoom">
       <button class="btn icon" data-cmd="zoomOut" aria-label="Diminuir zoom">−</button>
@@ -248,6 +250,23 @@
     </form>
   </dialog>
 
+  <!-- Mixer -->
+  <dialog id="dlgMixer">
+    <form method="dialog" class="dlg">
+      <h2>Mixer e som</h2>
+      <div id="mixParts" class="mix-parts"></div>
+      <div class="mix-row master"><span class="mix-name">Volume geral</span><input name="master" type="range" min="0" max="150" step="1" aria-label="Volume geral"></div>
+      <label class="radio"><input type="checkbox" name="metro"> Metrônomo ao tocar</label>
+      <label class="radio"><input type="checkbox" name="countin"> Contagem de um compasso antes de começar</label>
+      <label class="radio"><input type="checkbox" name="realistic"> Som realista (baixa os sons dos instrumentos uma vez; depois funciona offline)</label>
+      <p class="hint">Sons: FluidR3 GM (Frank Wen, licença CC BY 3.0). Sem internet e sem os sons baixados, o app usa o sintetizador.</p>
+      <div class="actions">
+        <button type="button" class="btn" id="mixReset">Restaurar volumes</button>
+        <button value="ok" class="btn primary">Fechar</button>
+      </div>
+    </form>
+  </dialog>
+
   <!-- Ajuda -->
   <dialog id="dlgHelp">
     <form method="dialog" class="dlg wide">
@@ -294,6 +313,7 @@
             <dt>Ctrl + T</dt><dd>Texto de expressão · Ctrl + M: marca de ensaio</dd>
             <dt>Paletas</dt><dd>Repetições, casas, D.C./D.S., claves, tom, andamento, ornamentos…</dd>
             <dt>Dois dedos</dt><dd>Pinça para dar zoom</dd>
+            <dt>🎚</dt><dd>Mixer: volume, mudo e solo por instrumento, metrônomo e contagem</dd>
           </dl>
         </div>
       </div>

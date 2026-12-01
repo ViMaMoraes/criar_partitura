@@ -1,23 +1,26 @@
-// Sintetizador simples (Web Audio) e reprodução da partitura.
+// Som do MVCriaPartitura: samples reais (FluidR3 GM, CC BY 3.0) com cache offline,
+// sintetizador de reserva, mixer, metrônomo e exportação para WAV.
 import { instById, drumAt } from './instruments';
-import { pitchMidi, evLen, measureLenAt, measureCount, mprops, tempoAt } from './model';
+import { pitchMidi, evLen, measureLenAt, measureCount, mprops, tempoAt, timeAt, measureStart } from './model';
 
-let ctx = null, master = null;
+let ctx = null, master = null, masterVol = 0.8;
 
 export function ensureAudio() {
   if (!ctx) {
     ctx = new (window.AudioContext || window.webkitAudioContext)();
     const comp = ctx.createDynamicsCompressor();
     master = ctx.createGain();
-    master.gain.value = 0.5;
+    master.gain.value = masterVol;
     master.connect(comp).connect(ctx.destination);
   }
   if (ctx.state === 'suspended') ctx.resume();
   return ctx;
 }
+export function setMasterVolume(v) { masterVol = Math.max(0, Math.min(1.5, v)); if (master) master.gain.value = masterVol; }
 
 const freq = (midi) => 440 * Math.pow(2, (midi - 69) / 12);
 
+// ---------- sintetizador (reserva, quando não há samples) ----------
 const SOUNDS = {
   piano: { waves: [['triangle', 1, 0.6], ['sine', 2, 0.25], ['sine', 3, 0.08]], a: 0.004, decay: 2.2, sustain: 0, r: 0.25, cutoff: 5000 },
   organ: { waves: [['sine', 1, 0.5], ['sine', 2, 0.3], ['sine', 4, 0.15], ['sine', 0.5, 0.2]], a: 0.02, sustain: 0.9, r: 0.08 },
@@ -31,6 +34,152 @@ const SOUNDS = {
   mallet: { waves: [['sine', 1, 0.6], ['sine', 4, 0.1]], a: 0.002, decay: 1.2, sustain: 0, r: 0.2 },
   timp: { waves: [['sine', 1, 0.8], ['triangle', 1.5, 0.12]], a: 0.004, decay: 1.6, sustain: 0, r: 0.3 },
 };
+
+function playSynth(c, out, midi, sound, when, dur, vel) {
+  const s = SOUNDS[sound] || SOUNDS.piano;
+  const t0 = Math.max(c.currentTime, when || c.currentTime);
+  const f = freq(midi);
+  const env = c.createGain();
+  let node = env;
+  if (s.cutoff) {
+    const lp = c.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = s.cutoff;
+    if (s.sweep) { lp.frequency.setValueAtTime(600, t0); lp.frequency.linearRampToValueAtTime(s.cutoff, t0 + 0.08); }
+    env.connect(lp); node = lp;
+  }
+  node.connect(out);
+  const peak = 0.32 * vel;
+  env.gain.setValueAtTime(0.0001, t0);
+  env.gain.linearRampToValueAtTime(peak, t0 + s.a);
+  const end = t0 + dur;
+  if (s.sustain === 0) {
+    env.gain.setTargetAtTime(0.0001, t0 + s.a, s.decay / 4);
+    env.gain.setTargetAtTime(0.0001, end, s.r / 3);
+  } else {
+    env.gain.setValueAtTime(peak * s.sustain, Math.max(t0 + s.a + 0.01, end - 0.001));
+    env.gain.setTargetAtTime(0.0001, end, s.r / 3);
+  }
+  const stopAt = end + s.r * 3 + 0.05;
+  for (const [type, mult, amp] of s.waves) {
+    const o = c.createOscillator();
+    o.type = type;
+    o.frequency.value = f * mult;
+    if (s.vib) {
+      const lfo = c.createOscillator(), lg = c.createGain();
+      lfo.frequency.value = 5.2; lg.gain.value = f * mult * 0.004 * (s.vib / 5);
+      lfo.connect(lg).connect(o.frequency);
+      lfo.start(t0 + 0.15); lfo.stop(stopAt);
+    }
+    const g = c.createGain(); g.gain.value = amp;
+    o.connect(g).connect(env);
+    o.start(t0); o.stop(stopAt);
+  }
+}
+
+// ---------- samples reais ----------
+const GM = ('acoustic_grand_piano bright_acoustic_piano electric_grand_piano honkytonk_piano electric_piano_1 electric_piano_2 harpsichord clavinet ' +
+  'celesta glockenspiel music_box vibraphone marimba xylophone tubular_bells dulcimer drawbar_organ percussive_organ rock_organ church_organ ' +
+  'reed_organ accordion harmonica tango_accordion acoustic_guitar_nylon acoustic_guitar_steel electric_guitar_jazz electric_guitar_clean ' +
+  'electric_guitar_muted overdriven_guitar distortion_guitar guitar_harmonics acoustic_bass electric_bass_finger electric_bass_pick fretless_bass ' +
+  'slap_bass_1 slap_bass_2 synth_bass_1 synth_bass_2 violin viola cello contrabass tremolo_strings pizzicato_strings orchestral_harp timpani ' +
+  'string_ensemble_1 string_ensemble_2 synth_strings_1 synth_strings_2 choir_aahs voice_oohs synth_choir orchestra_hit trumpet trombone tuba ' +
+  'muted_trumpet french_horn brass_section synth_brass_1 synth_brass_2 soprano_sax alto_sax tenor_sax baritone_sax oboe english_horn bassoon ' +
+  'clarinet piccolo flute recorder pan_flute blown_bottle shakuhachi whistle ocarina lead_1_square lead_2_sawtooth lead_3_calliope lead_4_chiff ' +
+  'lead_5_charang lead_6_voice lead_7_fifths lead_8_bass__lead pad_1_new_age pad_2_warm pad_3_polysynth pad_4_choir pad_5_bowed pad_6_metallic ' +
+  'pad_7_halo pad_8_sweep fx_1_rain fx_2_soundtrack fx_3_crystal fx_4_atmosphere fx_5_brightness fx_6_goblins fx_7_echoes fx_8_scifi sitar banjo ' +
+  'shamisen koto kalimba bagpipe fiddle shanai tinkle_bell agogo steel_drums woodblock taiko_drum melodic_tom synth_drum reverse_cymbal ' +
+  'guitar_fret_noise breath_noise seashore bird_tweet telephone_ring helicopter applause gunshot').split(' ');
+const SOURCES = [
+  'https://gleitz.github.io/midi-js-soundfonts/FluidR3_GM/',
+  'https://raw.githubusercontent.com/gleitz/midi-js-soundfonts/gh-pages/FluidR3_GM/',
+];
+const NOTE_NAMES = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
+const midiName = (m) => NOTE_NAMES[m % 12] + (Math.floor(m / 12) - 1);
+const nameMidi = (n) => { const r = /^([A-G]b?)(-?\d)$/.exec(n); return r ? NOTE_NAMES.indexOf(r[1]) + 12 * (+r[2] + 1) : -1; };
+
+const banks = new Map(); // programa -> { raw: {nome: base64}, buf: Map(midi -> AudioBuffer), avail: number[] }
+const loading = new Map();
+let realistic = true;
+export function setRealistic(v) { realistic = !!v; }
+export const isRealistic = () => realistic;
+
+async function fetchBank(program) {
+  const name = GM[Math.max(0, Math.min(127, program - 1))];
+  const file = name + '-mp3.js';
+  let text = null;
+  try {
+    const cache = await caches.open('mvcp-sounds');
+    const hit = await cache.match(file);
+    if (hit) text = await hit.text();
+    if (!text) {
+      for (const base of SOURCES) {
+        try {
+          const r = await fetch(base + file);
+          if (!r.ok) continue;
+          text = await r.text();
+          await cache.put(file, new Response(text, { headers: { 'Content-Type': 'text/javascript' } }));
+          break;
+        } catch (e) { /* tenta a próxima fonte */ }
+      }
+    }
+  } catch (e) { /* sem Cache API: fica no sintetizador */ }
+  if (!text) return null;
+  const raw = {};
+  const re = /"([A-G]b?-?\d)"\s*:\s*"data:audio\/[a-z0-9]+;base64,([^"]+)"/g;
+  let mm;
+  while ((mm = re.exec(text))) raw[mm[1]] = mm[2];
+  const avail = Object.keys(raw).map(nameMidi).filter((x) => x >= 0).sort((a, b) => a - b);
+  return avail.length ? { raw, buf: new Map(), avail } : null;
+}
+/** Baixa (ou pega do cache) os samples de um instrumento. */
+export function loadBank(program) {
+  if (banks.has(program)) return Promise.resolve(banks.get(program));
+  if (!loading.has(program)) loading.set(program, fetchBank(program).then((b) => { if (b) banks.set(program, b); loading.delete(program); return b; }));
+  return loading.get(program);
+}
+const nearest = (bank, midi) => bank.avail.reduce((a, b) => (Math.abs(b - midi) < Math.abs(a - midi) ? b : a), bank.avail[0]);
+async function decode(bank, m) {
+  if (bank.buf.has(m)) return bank.buf.get(m);
+  const b64 = bank.raw[midiName(m)];
+  const bin = atob(b64);
+  const arr = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+  const ab = await ensureAudio().decodeAudioData(arr.buffer);
+  bank.buf.set(m, ab);
+  return ab;
+}
+/** Prepara (decodifica) os samples das notas que vão tocar. */
+async function prepare(list) {
+  if (!realistic) return 0;
+  const progs = [...new Set(list.filter((n) => n.sound !== 'drums' && !n.click).map((n) => n.program || 1))];
+  const loaded = await Promise.all(progs.map((p) => Promise.race([loadBank(p), new Promise((r) => setTimeout(() => r(null), 20000))])));
+  const need = new Set();
+  list.forEach((n) => {
+    if (n.sound === 'drums' || n.click) return;
+    const bank = banks.get(n.program || 1);
+    if (bank) need.add((n.program || 1) + ':' + nearest(bank, n.midi));
+  });
+  await Promise.all([...need].map((k) => { const [p, m] = k.split(':').map(Number); return decode(banks.get(p), m).catch(() => null); }));
+  return loaded.filter(Boolean).length;
+}
+function playSample(c, out, bank, midi, when, dur, vel) {
+  const m = nearest(bank, midi);
+  const buf = bank.buf.get(m);
+  if (!buf) return false;
+  const t0 = Math.max(c.currentTime, when || c.currentTime);
+  const src = c.createBufferSource();
+  src.buffer = buf;
+  src.playbackRate.value = Math.pow(2, (midi - m) / 12);
+  const g = c.createGain();
+  const peak = 1.4 * Math.pow(vel, 1.4); // os samples do FluidR3 são gravados baixos
+  g.gain.setValueAtTime(peak, t0);
+  g.gain.setTargetAtTime(0.0001, t0 + dur, 0.08);
+  src.connect(g).connect(out);
+  src.start(t0);
+  src.stop(t0 + dur + 0.6);
+  return true;
+}
 
 // Bateria sintetizada (número de percussão General MIDI)
 let noiseBuf = null;
@@ -69,48 +218,38 @@ export function playDrum(gm, when = 0, vel = 0.8, c = ensureAudio(), out = maste
   else hiss(0.15, 3000, 0.6);
 }
 
-export function playTone(midi, sound = 'piano', when = 0, dur = 0.4, vel = 0.75) {
-  if (sound === 'drums') return playDrum(midi, when, vel);
+
+/** Toca uma nota (samples se houver, senão sintetizador). */
+function playNote(c, out, n, when, dur) {
+  if (n.click) return playClick(c, out, when, n.accent);
+  if (n.sound === 'drums') return playDrum(n.midi, when, n.vel, c, out);
+  const bank = realistic && banks.get(n.program || 1);
+  if (bank && playSample(c, out, bank, n.midi, when, dur, n.vel)) return;
+  playSynth(c, out, n.midi, n.sound, when, dur, n.vel);
+}
+function playClick(c, out, when, accent) {
+  const o = c.createOscillator(), g = c.createGain();
+  o.type = 'square';
+  o.frequency.value = accent ? 1760 : 1175;
+  g.gain.setValueAtTime(accent ? 0.35 : 0.22, when);
+  g.gain.exponentialRampToValueAtTime(0.0001, when + 0.05);
+  o.connect(g).connect(out);
+  o.start(when); o.stop(when + 0.06);
+}
+
+/** Toque curto ao escrever/selecionar uma nota (usa sample se já estiver baixado). */
+export function playTone(midi, sound = 'piano', when = 0, dur = 0.4, vel = 0.75, program = null) {
   const c = ensureAudio();
-  const s = SOUNDS[sound] || SOUNDS.piano;
-  const t0 = Math.max(c.currentTime, when || c.currentTime);
-  const f = freq(midi);
-  const env = c.createGain();
-  let out = env;
-  if (s.cutoff) {
-    const lp = c.createBiquadFilter();
-    lp.type = 'lowpass';
-    lp.frequency.value = s.cutoff;
-    if (s.sweep) { lp.frequency.setValueAtTime(600, t0); lp.frequency.linearRampToValueAtTime(s.cutoff, t0 + 0.08); }
-    env.connect(lp); out = lp;
+  if (sound === 'drums') return playDrum(midi, when, vel, c, master);
+  if (program && realistic && !banks.has(program)) loadBank(program);
+  const bank = program && realistic && banks.get(program);
+  if (bank) {
+    const m = nearest(bank, midi);
+    if (bank.buf.has(m)) return playSample(c, master, bank, midi, when, dur, vel);
+    decode(bank, m).then(() => playSample(c, master, bank, midi, 0, dur, vel)).catch(() => playSynth(c, master, midi, sound, when, dur, vel));
+    return;
   }
-  out.connect(master);
-  const peak = 0.32 * vel;
-  env.gain.setValueAtTime(0.0001, t0);
-  env.gain.linearRampToValueAtTime(peak, t0 + s.a);
-  const end = t0 + dur;
-  if (s.sustain === 0) {
-    env.gain.setTargetAtTime(0.0001, t0 + s.a, s.decay / 4);
-    env.gain.setTargetAtTime(0.0001, end, s.r / 3);
-  } else {
-    env.gain.setValueAtTime(peak * s.sustain, Math.max(t0 + s.a + 0.01, end - 0.001));
-    env.gain.setTargetAtTime(0.0001, end, s.r / 3);
-  }
-  const stopAt = end + s.r * 3 + 0.05;
-  for (const [type, mult, amp] of s.waves) {
-    const o = c.createOscillator();
-    o.type = type;
-    o.frequency.value = f * mult;
-    if (s.vib) {
-      const lfo = c.createOscillator(), lg = c.createGain();
-      lfo.frequency.value = 5.2; lg.gain.value = f * mult * 0.004 * (s.vib / 5);
-      lfo.connect(lg).connect(o.frequency);
-      lfo.start(t0 + 0.15); lfo.stop(stopAt);
-    }
-    const g = c.createGain(); g.gain.value = amp;
-    o.connect(g).connect(env);
-    o.start(t0); o.stop(stopAt);
-  }
+  playSynth(c, master, midi, sound, when, dur, vel);
 }
 
 const DYN_VEL = { ppp: 0.22, pp: 0.3, p: 0.42, mp: 0.55, mf: 0.68, f: 0.82, ff: 0.92, fff: 1, sfz: 0.95, fp: 0.8 };
@@ -166,6 +305,7 @@ export function buildTimeline(score) {
   const tempos = [];
   let lastBpm = null;
   order.forEach((m, k) => { const b = tempoAt(score, m); if (b !== lastBpm) { tempos.push({ t: starts[k], bpm: b }); lastBpm = b; } });
+  const absW = (p) => measureStart(score, p.m) + p.t; // posição escrita absoluta
   const octaves = (g, v, m, t) => {
     let s = 0;
     for (const sp of score.spanners || []) {
@@ -174,6 +314,17 @@ export function buildTimeline(score) {
       if (x >= a && x <= b) s += sp.type === '8va' ? 12 : -12;
     }
     return s;
+  };
+  // crescendo/diminuendo: o volume sobe/desce aos poucos dentro da linha
+  const hairpins = (score.spanners || []).filter((sp) => sp.type === 'cresc' || sp.type === 'dim').map((sp) => ({ g: sp.g, cresc: sp.type === 'cresc', a: absW(sp.a), b: absW(sp.b) + 1 }));
+  const hairFactor = (g, x) => {
+    let f = 1;
+    for (const h of hairpins) {
+      if (h.g !== g || x < h.a || x > h.b) continue;
+      const fr = (x - h.a) / Math.max(1, h.b - h.a);
+      f *= h.cresc ? 1 + 0.4 * fr : 1 - 0.4 * fr;
+    }
+    return f;
   };
   let g = -1;
   score.parts.forEach((part, pi) => {
@@ -189,17 +340,19 @@ export function buildTimeline(score) {
           const meas = tr[m] || [];
           let t = starts[k], rel = 0;
           if (!meas.length) { open.clear(); return; }
+          const mStart = measureStart(score, m);
           for (const ev of meas) {
             const len = evLen(ev);
             if (ev.dyn && DYN_VEL[ev.dyn]) vel = DYN_VEL[ev.dyn];
             if (ev.instCh) { const ni = instById(ev.instCh); sound = ni.sound; program = ni.program; }
             if (!ev.rest) {
               const shift = (part.transpose || 0) + octaves(g, v, m, rel);
+              const hv = Math.min(1, vel * hairFactor(g, mStart + rel));
               const next = new Map();
               let start = t, l = len;
               if (ev.grace && ev.grace.length) {
                 const gl = Math.min(60, len / 4);
-                ev.grace.forEach((gr, gi) => gr.notes.forEach((q) => notes.push({ t: start + gi * gl, len: gl, midi: pitchMidi(q) + shift, part: pi, sound, program, vel: vel * 0.9 })));
+                ev.grace.forEach((gr, gi) => gr.notes.forEach((q) => notes.push({ t: start + gi * gl, len: gl, midi: pitchMidi(q) + shift, part: pi, sound, program, vel: hv * 0.9 })));
                 start += gl * ev.grace.length; l -= gl * ev.grace.length;
               }
               const arts = ev.art || [];
@@ -209,8 +362,9 @@ export function buildTimeline(score) {
                 let nn = open.get(midi);
                 if (nn) nn.len += l;
                 else {
-                  const accent = arts.some((a) => a === 'acc' || a === 'marc');
-                  nn = { t: start + (ev.arp ? ev.notes.indexOf(q) * 20 : 0), len: l, midi, part: pi, sound, program, vel: Math.min(1, vel * (accent ? 1.25 : 1)), stacc: arts.includes('stacc') || arts.includes('stacciss'), ferm: arts.includes('ferm') };
+                  const accent = arts.some((a) => a === 'acc' || a === 'marc') || ev.dyn === 'sfz';
+                  nn = { t: start + (ev.arp ? ev.notes.indexOf(q) * 20 : 0), len: l, midi, part: pi, sound, program, vel: Math.min(1, hv * (accent ? 1.3 : 1) * (arts.includes('ten') ? 1.05 : 1)), stacc: arts.includes('stacc') || arts.includes('stacciss'), ferm: arts.includes('ferm') };
+                  if (arts.includes('stacciss')) nn.short = true;
                   notes.push(nn);
                   if (arts.includes('tr')) {
                     // trinado: alterna com a nota de cima
@@ -231,7 +385,16 @@ export function buildTimeline(score) {
     }
   });
   notes.sort((a, b) => a.t - b.t);
-  return { notes, tempos, order, starts, total: accT };
+  // metrônomo: um clique por tempo (compostos como 6/8 contam em semínimas pontuadas)
+  const clicks = [];
+  order.forEach((m, k) => {
+    const [num, den] = timeAt(score, m);
+    const compound = den === 8 && num % 3 === 0 && num > 3;
+    const beat = compound ? (1920 / den) * 3 : 1920 / den;
+    const L = measureLenAt(score, m);
+    for (let x = 0, i = 0; x < L - 1; x += beat, i++) clicks.push({ t: starts[k] + x, click: true, accent: i === 0, len: 30 });
+  });
+  return { notes, tempos, order, starts, total: accT, clicks };
 }
 
 // Converte ticks em segundos seguindo as mudanças de andamento.
@@ -251,10 +414,25 @@ function makeClock(tl) {
   };
 }
 
+// Mixer: volume, mudo e solo por instrumento (guardados na partitura em score.mix)
+function partGains(c, out, score) {
+  const mix = score.mix || {};
+  const anySolo = score.parts.some((p) => mix[p.id] && mix[p.id].solo);
+  return score.parts.map((p) => {
+    const m = mix[p.id] || {};
+    const g = c.createGain();
+    g.gain.value = m.mute || (anySolo && !m.solo) ? 0 : m.vol == null ? 1 : m.vol;
+    g.connect(out);
+    return g;
+  });
+}
+const noteDur = (clock, n) => Math.max(0.03, (clock.sec(n.t + n.len) - clock.sec(n.t)) * (n.short ? 0.3 : n.stacc ? 0.45 : 0.95) * (n.ferm ? 1.8 : 1));
+
 export class Player {
   constructor() { this.playing = false; }
 
-  start(score, fromMeasure, onTick, onEnd) {
+  /** opts: { metronome, countIn, onLoading(msg) } */
+  async start(score, fromMeasure, onTick, onEnd, opts = {}) {
     this.stop();
     const c = ensureAudio();
     const tl = buildTimeline(score);
@@ -263,18 +441,36 @@ export class Player {
     if (k0 < 0) k0 = 0;
     const startTick = tl.starts[k0] || 0;
     const startSec = clock.sec(startTick);
-    this.notes = tl.notes.filter((n) => n.t >= startTick);
-    this.idx = 0;
-    this.t0 = c.currentTime + 0.12;
+    const notes = tl.notes.filter((n) => n.t >= startTick);
+    const token = (this.token = {});
     this.playing = true;
+    if (realistic) {
+      const needLoad = [...new Set(notes.filter((n) => n.sound !== 'drums').map((n) => n.program || 1))].some((p) => !banks.has(p));
+      if (needLoad && opts.onLoading) opts.onLoading('Carregando sons dos instrumentos…');
+      await prepare(notes);
+      if (this.token !== token) return; // parado enquanto carregava
+    }
+    const list = opts.metronome ? notes.concat(tl.clicks.filter((x) => x.t >= startTick)).sort((a, b) => a.t - b.t) : notes;
+    // contagem: um compasso de cliques antes de começar
+    let pre = 0;
+    if (opts.countIn) {
+      const [num, den] = timeAt(score, tl.order[k0] || 0);
+      const compound = den === 8 && num % 3 === 0 && num > 3;
+      const beats = compound ? num / 3 : num;
+      const beatSec = clock.sec(startTick + (compound ? 1440 : 1920 / den)) - startSec;
+      pre = beats * beatSec;
+      for (let i = 0; i < beats; i++) playClick(c, master, c.currentTime + 0.12 + i * beatSec, i === 0);
+    }
+    this.gains = partGains(c, master, score);
+    this.idx = 0;
+    this.t0 = c.currentTime + 0.12 + pre;
     const schedule = () => {
-      const horizon = c.currentTime + 0.25;
-      while (this.idx < this.notes.length) {
-        const n = this.notes[this.idx];
+      const horizon = c.currentTime + 0.3;
+      while (this.idx < list.length) {
+        const n = list[this.idx];
         const when = this.t0 + clock.sec(n.t) - startSec;
         if (when > horizon) break;
-        const dur = (clock.sec(n.t + n.len) - clock.sec(n.t)) * (n.stacc ? 0.45 : 0.95) * (n.ferm ? 1.8 : 1);
-        playTone(n.midi, n.sound, when, Math.max(0.03, dur), n.vel);
+        playNote(c, n.click ? master : this.gains[n.part] || master, n, when, n.click ? 0.05 : noteDur(clock, n));
         this.idx++;
       }
     };
@@ -294,14 +490,63 @@ export class Player {
     this.raf = requestAnimationFrame(frame);
   }
 
+  /** Atualiza volume/mudo/solo enquanto toca. */
+  setMix(score) {
+    if (!this.gains) return;
+    const mix = score.mix || {};
+    const anySolo = score.parts.some((p) => mix[p.id] && mix[p.id].solo);
+    score.parts.forEach((p, i) => {
+      const m = mix[p.id] || {};
+      const g = this.gains[i];
+      if (g) g.gain.setTargetAtTime(m.mute || (anySolo && !m.solo) ? 0 : m.vol == null ? 1 : m.vol, ctx.currentTime, 0.03);
+    });
+  }
+
   stop() {
     this.playing = false;
+    this.token = null;
     clearInterval(this.timer);
     cancelAnimationFrame(this.raf);
-    if (master && ctx) {
-      const g = master.gain.value;
-      master.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.02);
-      setTimeout(() => { master.gain.cancelScheduledValues(ctx.currentTime); master.gain.setValueAtTime(g || 0.5, ctx.currentTime); }, 320);
+    if (this.gains && ctx) {
+      // corta o som de cada instrumento rapidamente
+      this.gains.forEach((g) => { try { g.gain.setTargetAtTime(0, ctx.currentTime, 0.02); setTimeout(() => g.disconnect(), 400); } catch (e) { /* noop */ } });
+      this.gains = null;
     }
   }
+}
+
+// ---------- exportar áudio (WAV) ----------
+function wavBlob(buf) {
+  const ch = Math.min(2, buf.numberOfChannels), sr = buf.sampleRate, len = buf.length;
+  const data = new DataView(new ArrayBuffer(44 + len * ch * 2));
+  const w = (o, s) => { for (let i = 0; i < s.length; i++) data.setUint8(o + i, s.charCodeAt(i)); };
+  w(0, 'RIFF'); data.setUint32(4, 36 + len * ch * 2, true); w(8, 'WAVE'); w(12, 'fmt ');
+  data.setUint32(16, 16, true); data.setUint16(20, 1, true); data.setUint16(22, ch, true); data.setUint32(24, sr, true);
+  data.setUint32(28, sr * ch * 2, true); data.setUint16(32, ch * 2, true); data.setUint16(34, 16, true); w(36, 'data'); data.setUint32(40, len * ch * 2, true);
+  const chans = Array.from({ length: ch }, (_, i) => buf.getChannelData(i));
+  let o = 44;
+  for (let i = 0; i < len; i++) for (let k = 0; k < ch; k++) { const s = Math.max(-1, Math.min(1, chans[k][i])); data.setInt16(o, s < 0 ? s * 0x8000 : s * 0x7fff, true); o += 2; }
+  return new Blob([data.buffer], { type: 'audio/wav' });
+}
+/** Gera um WAV da partitura inteira (com mixer e samples, se disponíveis). */
+export async function renderWav(score, onProgress) {
+  const tl = buildTimeline(score);
+  const clock = makeClock(tl);
+  if (realistic) { onProgress && onProgress('Carregando sons…'); await prepare(tl.notes); }
+  const seconds = clock.sec(tl.total) + 2.5;
+  const sr = 44100;
+  const off = new OfflineAudioContext(2, Math.ceil(seconds * sr), sr);
+  const comp = off.createDynamicsCompressor();
+  const out = off.createGain();
+  out.gain.value = masterVol;
+  out.connect(comp).connect(off.destination);
+  const gains = partGains(off, out, score);
+  onProgress && onProgress('Gerando o áudio…');
+  for (const n of tl.notes) playNote(off, gains[n.part] || out, n, clock.sec(n.t) + 0.05, noteDur(clock, n));
+  const buf = await off.startRendering();
+  // normaliza: o pico fica em ~-1 dB (sem passar de 8x de ganho)
+  let peak = 0;
+  for (let k = 0; k < buf.numberOfChannels; k++) { const d = buf.getChannelData(k); for (let i = 0; i < d.length; i++) { const v = Math.abs(d[i]); if (v > peak) peak = v; } }
+  if (peak > 0) { const f = Math.min(8, 0.89 / peak); for (let k = 0; k < buf.numberOfChannels; k++) { const d = buf.getChannelData(k); for (let i = 0; i < d.length; i++) d[i] *= f; } }
+  return wavBlob(buf);
 }

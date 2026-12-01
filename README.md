@@ -23,7 +23,9 @@ A entrada de notas segue o jeito do MuseScore: modo **N**, letras **A–G**, dur
 - Propriedades: título, subtítulo, compositor, letrista, tonalidade, fórmula de compasso (as barras são refeitas sozinhas) e andamento.
 - **Grade e partes separadas** (como no MuseScore): o seletor no topo alterna entre a *Grade* e a parte de cada instrumento (ex.: Violino I, Violino II, Viola, Violoncelo). As partes mostram o nome do instrumento e juntam compassos vazios em pausas de vários compassos. Editar uma parte altera a grade e vice-versa.
 - **Instrumentos transpositores** (clarinete, trompete, trompa, saxofones…) aparecem com a armadura e as notas escritas certas.
-- **Reprodução** com sintetizador interno e cursor acompanhando a música. Segue repetições, casas, D.C./D.S./Fine/Coda, mudanças de andamento, todas as vozes, quiálteras, enfeites, trinados e 8va.
+- **Reprodução** com **sons reais dos instrumentos** (SoundFont FluidR3 GM, baixados uma vez e guardados para usar offline; sem eles, usa o sintetizador interno) e cursor acompanhando a música. Segue repetições, casas, D.C./D.S./Fine/Coda, mudanças de andamento, todas as vozes, quiálteras, enfeites, trinados, 8va, dinâmicas, acentos e crescendo/diminuendo.
+- **Mixer** (botão 🎚): volume, mudo e solo por instrumento, volume geral, **metrônomo** e **contagem** de um compasso antes de começar.
+- **Exportar áudio (WAV)** da partitura inteira, com o mixer aplicado.
 - **Arquivos**:
   - salva sozinho no aparelho ("Minhas partituras");
   - **salva no Google Drive** e faz **backup de todas as partituras** (veja abaixo);
@@ -109,11 +111,8 @@ O editor, o desenho, o som e a importação ainda estão em JavaScript e vão se
 
 ## Próximos passos (roteiro)
 
-- Mudança de fórmula de compasso no meio da peça (a tonalidade, a clave e o andamento já mudam)
-- Glissando, fermatas em barras, respirações e cesuras
-- Seleção de trechos de notas (hoje a seleção em faixa é por compassos inteiros)
-- Tablatura para violão/guitarra e percussão de altura indefinida (bateria)
-- Som mais realista (SoundFont)
+- Arrastar elementos com o dedo, notação entre pautas (cross-staff), ossia
+- Exportar MP3 (hoje o áudio sai em WAV)
 - Reconhecimento de escrita à mão com a S Pen
 - Importar PDF / foto de partitura (OMR)
 
@@ -121,3 +120,4 @@ O editor, o desenho, o som e a importação ainda estão em JavaScript e vão se
 
 - Código do MVCriaPartitura: escolha do autor. Ele **não usa código do MuseScore**, então não fica preso à GPL do MuseScore.
 - [VexFlow](https://github.com/0xfe/vexflow) 4.2.5 (desenho das partituras): licença MIT, veja `public/licenses/VEXFLOW-LICENSE.txt`.
+- Sons dos instrumentos: **FluidR3 GM** (Frank Wen), licença [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), na versão de [midi-js-soundfonts](https://github.com/gleitz/midi-js-soundfonts) (Benjamin Gleitzman). Os arquivos são baixados pelo app na primeira vez que se toca cada instrumento.

@@ -1,7 +1,7 @@
 // MVCriaPartitura — editor (modo de entrada de notas no estilo MuseScore).
 import * as M from './lib/model';
 import { renderScore, hitTest, pitchFromY, drawCursor, drawShadow, drawPlayhead, findBox, VOICE_COLORS } from './lib/render.js';
-import { playTone, Player, buildTimeline, ensureAudio } from './lib/audio.js';
+import { playTone, Player, buildTimeline, ensureAudio, setMasterVolume, setRealistic, isRealistic, renderWav } from './lib/audio.js';
 import { toMusicXML, importFile, toMIDI, download, safeName } from './lib/io.js';
 import { instById, INSTRUMENTS, FAMILIES, DRUMS } from './lib/instruments';
 import { store, saveScore, restoreBackup, setThumb, allScores } from './lib/storage';
@@ -50,12 +50,13 @@ const VNAMES = ['Voz 1', 'Voz 2', 'Voz 3', 'Voz 4'];
 function playEvent(ev, g) {
   if (!ev || ev.rest) return;
   const part = partOf(g);
-  ev.notes.forEach((p) => playTone(M.pitchMidi(p) + (part.transpose || 0), part.sound, 0, 0.5, 0.7));
+  if (part.inst === 'drumset') { ev.notes.forEach((p) => playPitch(p, g)); return; }
+  ev.notes.forEach((p) => playTone(M.pitchMidi(p) + (part.transpose || 0), part.sound, 0, 0.5, 0.7, part.program));
 }
 function playPitch(p, g) {
   const part = partOf(g) || { sound: 'piano', transpose: 0 };
   if (part.inst === 'drumset') { const d = DRUMS.find((x) => x.key === p.step + p.oct); return playTone(d ? d.gm : 38, 'drums', 0, 0.3, 0.8); }
-  playTone(M.pitchMidi(p) + (part.transpose || 0), part.sound, 0, 0.5, 0.7);
+  playTone(M.pitchMidi(p) + (part.transpose || 0), part.sound, 0, 0.5, 0.7, part.program);
 }
 
 // ---------- histórico ----------
@@ -1059,6 +1060,7 @@ function togglePlay() {
   if (S.range) from = S.range.m0;
   else if (S.mode === 'input') from = S.cur.m;
   else if (S.sel) from = S.sel.m;
+  const btn = $('[data-cmd="play"]');
   player.start(S.score, from, (m, tick) => {
     const ph = drawPlayhead(S.layout, m, tick);
     if (ph) {
@@ -1067,9 +1069,13 @@ function togglePlay() {
       const y = svgTop + ph.y * S.layout.zoom;
       if (y < 0 || y > wrap.clientHeight - 120) wrap.scrollTop += y - 60;
     }
-  }, stopPlay);
-  $('[data-cmd="play"]').classList.add('on');
-  $('[data-cmd="play"]').textContent = '❚❚';
+  }, stopPlay, {
+    metronome: store.get('mvcp-metro', false),
+    countIn: store.get('mvcp-countin', false),
+    onLoading: (msg) => toast(msg, 4000),
+  }).catch(() => { toast('Não foi possível tocar'); stopPlay(); });
+  btn.classList.add('on');
+  btn.textContent = '❚❚';
 }
 function stopPlay() {
   player.stop();
@@ -1077,6 +1083,76 @@ function stopPlay() {
   $('[data-cmd="play"]').textContent = '▶';
   const ph = S.layout && S.layout.overlay.querySelector('.playhead');
   if (ph) ph.remove();
+}
+
+// ---------- mixer (volume, mudo, solo, metrônomo) ----------
+function openMixer() {
+  const box = $('#mixParts');
+  box.innerHTML = '';
+  const mix = (S.score.mix ||= {});
+  const changed = () => { player.setMix(S.score); autosave(); };
+  S.score.parts.forEach((p) => {
+    const m = (mix[p.id] ||= {});
+    const row = document.createElement('div');
+    row.className = 'mix-row';
+    row.innerHTML = `<span class="mix-name"></span><input type="range" min="0" max="150" step="1" aria-label="Volume"><span class="mix-val"></span>
+      <button type="button" class="tool mix-m" title="Mudo">M</button><button type="button" class="tool mix-s" title="Solo">S</button>`;
+    row.querySelector('.mix-name').textContent = p.name;
+    const r = row.querySelector('input'), val = row.querySelector('.mix-val');
+    const mb = row.querySelector('.mix-m'), sb = row.querySelector('.mix-s');
+    const sync = () => { r.value = Math.round((m.vol == null ? 1 : m.vol) * 100); val.textContent = r.value + '%'; mb.classList.toggle('on', !!m.mute); sb.classList.toggle('on', !!m.solo); };
+    r.addEventListener('input', () => { m.vol = r.value / 100; sync(); changed(); });
+    mb.addEventListener('click', () => { m.mute = !m.mute; sync(); changed(); });
+    sb.addEventListener('click', () => { m.solo = !m.solo; sync(); changed(); });
+    sync();
+    box.appendChild(row);
+  });
+  const f = $('#dlgMixer form');
+  f.master.value = Math.round(store.get('mvcp-master', 0.8) * 100);
+  f.metro.checked = store.get('mvcp-metro', false);
+  f.countin.checked = store.get('mvcp-countin', false);
+  f.realistic.checked = isRealistic();
+  $('#dlgMixer').showModal();
+}
+function applyAudioPrefs() {
+  setRealistic(store.get('mvcp-realistic', true));
+  setMasterVolume(store.get('mvcp-master', 0.8));
+  $('[data-cmd="mixer"]').classList.toggle('on', store.get('mvcp-metro', false));
+}
+
+// ---------- exportar áudio ----------
+async function saveBlob(name, blob, desc, exts) {
+  if (window.showSaveFilePicker && !isAndroid) {
+    try {
+      const handle = await window.showSaveFilePicker({ suggestedName: name, types: [{ description: desc, accept: { [blob.type]: exts } }] });
+      await writeHandle(handle, blob);
+      toast(`Salvo em "${handle.name}"`);
+      return;
+    } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  if (navigator.canShare && navigator.share) {
+    const f = new File([blob], name, { type: blob.type });
+    if (navigator.canShare({ files: [f] })) {
+      try { await navigator.share({ files: [f], title: S.score.title }); return; } catch (e) { if (e.name === 'AbortError') return; }
+    }
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  toast('Áudio salvo em Downloads');
+}
+async function exportWav() {
+  if (player.playing) stopPlay();
+  try {
+    toast('Gerando o áudio… pode levar alguns segundos', 60000);
+    const blob = await renderWav(S.score, (msg) => toast(msg, 60000));
+    toast('Áudio pronto');
+    await saveBlob(safeName(S.score.title) + '.wav', blob, 'Áudio WAV', ['.wav']);
+  } catch (e) {
+    console.error(e);
+    toast('Não foi possível gerar o áudio: ' + (e.message || e), 4000);
+  }
 }
 
 // ---------- arquivos ----------
@@ -1417,6 +1493,8 @@ const CMD = {
   saveAs: () => saveFile('mvcp', true),
   backup: () => saveFile('backup'),
   exportXml: () => saveFile('xml'),
+  exportWav,
+  mixer: openMixer,
   exportMidi: () => download(safeName(S.score.title) + '.mid', toMIDI(S.score, buildTimeline(S.score)), 'audio/midi'),
   print: openPrint,
   style: openStyle,
@@ -1579,7 +1657,8 @@ function pianoPress(midi) {
       e.notes[idx] = p; M.sortNotes(e.notes); S.sel.n = e.notes.indexOf(p);
     });
   }
-  playTone(midi, partOf(S.sel ? S.sel.g : 0)?.sound || 'piano', 0, 0.5, 0.7);
+  const pp = partOf(S.sel ? S.sel.g : 0);
+  playTone(midi, pp?.sound || 'piano', 0, 0.5, 0.7, pp?.program);
 }
 
 // ---------- eventos ----------
@@ -1921,6 +2000,13 @@ function bind() {
     f.scale.value = 100; f.staffGap.value = 100; f.sysGap.value = 20; f.noteSpacing.value = 100; f.perLine.value = 0; f.hideEmpty.checked = false; f.showTempo.checked = true;
   });
   $('#dlgTranspose').addEventListener('close', () => { if ($('#dlgTranspose').returnValue === 'ok') applyTransposeDialog(); });
+  const fm = $('#dlgMixer form');
+  fm.master.addEventListener('input', () => { const v = fm.master.value / 100; store.set('mvcp-master', v); setMasterVolume(v); });
+  fm.metro.addEventListener('change', () => { store.set('mvcp-metro', fm.metro.checked); $('[data-cmd="mixer"]').classList.toggle('on', fm.metro.checked); });
+  fm.countin.addEventListener('change', () => store.set('mvcp-countin', fm.countin.checked));
+  fm.realistic.addEventListener('change', () => { store.set('mvcp-realistic', fm.realistic.checked); applyAudioPrefs(); });
+  $('#mixReset').addEventListener('click', () => { S.score.mix = {}; player.setMix(S.score); autosave(); openMixer(); });
+  applyAudioPrefs();
   $('#dlgInstCh').addEventListener('close', () => {
     if ($('#dlgInstCh').returnValue !== 'ok') return;
     const v = $('#dlgInstCh select').value;
