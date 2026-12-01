@@ -34,7 +34,7 @@
   let selectedPart = $state<string | null>(null);
 
   // Etapa 2
-  let title = $state('Minha partitura');
+  let title = $state('');
   let subtitle = $state('');
   let composer = $state('');
   let lyricist = $state('');
@@ -185,7 +185,7 @@
     {:else}
       <div class="info">
         <div class="grid2">
-          <label>Título<input bind:value={title} /></label>
+          <label>Título<input bind:value={title} placeholder="Sem título" /></label>
           <label>Subtítulo<input bind:value={subtitle} /></label>
           <label>Compositor(a)<input bind:value={composer} /></label>
           <label>Letrista<input bind:value={lyricist} /></label>

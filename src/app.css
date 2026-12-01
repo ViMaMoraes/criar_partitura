@@ -142,6 +142,12 @@ select.tool { font-size: 14px; border: 1px solid var(--line); background: var(--
 #score { display: inline-block; min-width: 100%; }
 #score svg { display: block; margin: 0 auto; box-shadow: 0 2px 14px rgba(0,0,0,.18); border-radius: 2px; background: #fff; }
 body.input #scoreWrap { cursor: crosshair; }
+#score .hdr { cursor: text; }
+#score .hdr:hover { fill: var(--accent); }
+.header-edit {
+  position: fixed; z-index: 70; min-height: 44px; padding: 4px 10px; border-radius: 8px; border: 2px solid var(--accent);
+  background: #fff; color: #111; font-family: Georgia, serif; box-shadow: var(--shadow); outline: none;
+}
 
 /* ---------- piano ---------- */
 #piano { background: var(--panel); border-top: 1px solid var(--line); flex-shrink: 0; }

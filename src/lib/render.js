@@ -119,7 +119,7 @@ export function renderScore(el, score, opts) {
   const hasDyn = staves.map(({ staff }) => anyEv(staff, (e) => e.dyn));
   const hasHair = staves.map(({ g }) => (score.spanners || []).some((sp) => sp.g === g && ['cresc', 'dim', 'ped', '8vb'].includes(sp.type)));
   const topOf = (m) => { const p = mprops(score, m); return m === 0 || p.volta || p.reh || p.bpm || p.tempoText || p.jump || p.marker; };
-  let y = score.title || score.composer || only != null ? 120 : 30;
+  let y = score.title || score.composer || only != null || opts.placeholders ? 120 : 30;
   for (const s of systems) {
     s.staffY = [];
     s.y0 = y;
@@ -150,11 +150,22 @@ export function renderScore(el, score, opts) {
   // Cabeçalho
   const serif = 'Georgia, serif';
   const txt = (attrs, s) => { svgEl('text', { fill: '#111', stroke: 'none', 'font-family': serif, ...attrs }, svg).textContent = s; };
-  if (score.title) txt({ x: W / 2, y: 50, 'text-anchor': 'middle', 'font-size': 30 }, score.title);
-  if (score.subtitle) txt({ x: W / 2, y: 76, 'text-anchor': 'middle', 'font-size': 16, fill: '#333' }, score.subtitle);
-  if (score.composer) txt({ x: W - right, y: 100, 'text-anchor': 'end', 'font-size': 14 }, score.composer);
+  // Textos do cabeçalho; no editor, os vazios aparecem em cinza para tocar e escrever (como no MuseScore)
+  const HEAD = [
+    ['title', { x: W / 2, y: 50, 'text-anchor': 'middle', 'font-size': 30 }, 'Título'],
+    ['subtitle', { x: W / 2, y: 76, 'text-anchor': 'middle', 'font-size': 16, fill: '#333' }, 'Subtítulo'],
+    ['composer', { x: W - right, y: 100, 'text-anchor': 'end', 'font-size': 14 }, 'Compositor(a)'],
+    ['lyricist', { x: leftFirst, y: 100, 'font-size': 13 }, 'Letrista'],
+  ];
+  for (const [field, attrs, ph] of HEAD) {
+    if (field === 'lyricist' && only != null) continue;
+    const val = score[field];
+    if (!val && !opts.placeholders) continue;
+    const a = { ...attrs, 'data-field': field, class: 'hdr' + (val ? '' : ' hdr-empty') };
+    if (!val) { a.fill = '#a7b0c0'; a['font-style'] = 'italic'; }
+    txt(a, val || ph);
+  }
   if (only != null) txt({ x: leftFirst, y: 40, 'font-size': 17, 'font-weight': 'bold' }, parts[0].name);
-  else if (score.lyricist) txt({ x: leftFirst, y: 100, 'font-size': 13 }, score.lyricist);
 
   const layout = { W, H, zoom, boxes: [], systems, cols: [], svg, only };
   const seq = {}; // `${g}:${v}` -> [{ev, note, sys, m, t}] para ligaduras e linhas

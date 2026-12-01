@@ -133,7 +133,7 @@ function renderNow() {
     if (S.view != null && !S.score.parts[S.view]) S.view = null;
     S.layout = renderScore($('#score'), S.score, {
       zoom: S.zoom, width, sel: S.mode === 'normal' ? S.sel : (S.last ? { ...S.last } : null),
-      range: S.range, only: S.view, multiRest: S.view != null, selSpanner: S.selSpanner,
+      range: S.range, only: S.view, multiRest: S.view != null, selSpanner: S.selSpanner, placeholders: true,
     });
   } catch (e) {
     console.error(e);
@@ -1307,8 +1307,58 @@ function scorePoint(e) {
   return { x: (e.clientX - r.left) / S.zoom, y: (e.clientY - r.top) / S.zoom };
 }
 
+// ---------- título, subtítulo, compositor e letrista: editar tocando no texto ----------
+const HEADER_FIELDS = ['title', 'subtitle', 'composer', 'lyricist'];
+const HEADER_NAMES = { title: 'Título', subtitle: 'Subtítulo', composer: 'Compositor(a)', lyricist: 'Letrista' };
+let headerEditor = null;
+function startHeaderEdit(field) {
+  closeHeaderEdit(true);
+  const el = S.layout && S.layout.svg.querySelector(`[data-field="${field}"]`);
+  if (!el) return;
+  const r = el.getBoundingClientRect();
+  const size = parseFloat(el.getAttribute('font-size')) * S.zoom;
+  const anchor = el.getAttribute('text-anchor') || 'start';
+  const inp = document.createElement('input');
+  inp.className = 'header-edit';
+  inp.value = S.score[field] || '';
+  inp.placeholder = HEADER_NAMES[field];
+  inp.setAttribute('aria-label', HEADER_NAMES[field]);
+  const w = Math.max(r.width + 60, 260);
+  const left = anchor === 'middle' ? r.left + r.width / 2 - w / 2 : anchor === 'end' ? r.right - w : r.left - 6;
+  Object.assign(inp.style, {
+    left: Math.max(8, Math.min(window.innerWidth - w - 8, left)) + 'px', top: r.top - 6 + 'px', width: w + 'px',
+    fontSize: Math.max(15, size) + 'px', textAlign: anchor === 'middle' ? 'center' : anchor === 'end' ? 'right' : 'left',
+  });
+  document.body.appendChild(inp);
+  headerEditor = { inp, field };
+  inp.focus();
+  inp.select();
+  inp.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); closeHeaderEdit(true); }
+    else if (e.key === 'Escape') { e.preventDefault(); closeHeaderEdit(false); }
+    else if (e.key === 'Tab') {
+      e.preventDefault();
+      const i = HEADER_FIELDS.indexOf(field);
+      const next = HEADER_FIELDS[(i + (e.shiftKey ? 3 : 1)) % 4];
+      closeHeaderEdit(true);
+      requestAnimationFrame(() => requestAnimationFrame(() => startHeaderEdit(next)));
+    }
+  });
+  inp.addEventListener('blur', () => setTimeout(() => { if (headerEditor && headerEditor.inp === inp) closeHeaderEdit(true); }, 0));
+}
+function closeHeaderEdit(save) {
+  if (!headerEditor) return;
+  const { inp, field } = headerEditor;
+  headerEditor = null;
+  const val = inp.value.trim();
+  inp.remove();
+  if (save && val !== (S.score[field] || '')) edit(() => { S.score[field] = val; });
+}
+
 function onScoreClick(e) {
   if (!S.layout || pinch.active || pinch.justEnded) return;
+  const hdr = e.target.closest && e.target.closest('[data-field]');
+  if (hdr) { startHeaderEdit(hdr.getAttribute('data-field')); return; }
   const pt = scorePoint(e);
   const hit = hitTest(S.layout, pt.x, pt.y);
   $('#scoreWrap').focus({ preventScroll: true });
@@ -1613,6 +1663,7 @@ export async function openShared() {
 }
 
 function goHome() {
+  closeHeaderEdit(true);
   stopPlay();
   flush();
   hooks.home();
@@ -1660,7 +1711,7 @@ export function openScore(score, msg) {
 /** Cria e abre uma partitura nova a partir das opções do assistente. */
 export function createScore(opts) {
   const score = M.newScore(opts);
-  openScore(score, 'Partitura criada. Toque em "Notas" (ou N) para escrever.');
+  openScore(score, 'Partitura criada! Toque no título ou no compositor para editar, e em "Notas" para escrever.');
   flush();
   return score;
 }
