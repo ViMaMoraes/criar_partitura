@@ -149,7 +149,8 @@ function ensureVisible(g, m) {
   if (!b) return;
   const wrap = $('#scoreWrap'), svg = S.layout.svg;
   const r = svg.getBoundingClientRect(), wr = wrap.getBoundingClientRect();
-  const top = r.top + b.top * S.zoom - wr.top, bot = r.top + b.bot * S.zoom - wr.top;
+  const z = S.layout.zoom;
+  const top = r.top + b.top * z - wr.top, bot = r.top + b.bot * z - wr.top;
   if (top < 40) wrap.scrollTop += top - 80;
   else if (bot > wrap.clientHeight - 40) wrap.scrollTop += bot - wrap.clientHeight + 100;
 }
@@ -1063,7 +1064,7 @@ function togglePlay() {
     if (ph) {
       const wrap = $('#scoreWrap');
       const svgTop = S.layout.svg.getBoundingClientRect().top - wrap.getBoundingClientRect().top;
-      const y = svgTop + ph.y * S.zoom;
+      const y = svgTop + ph.y * S.layout.zoom;
       if (y < 0 || y > wrap.clientHeight - 120) wrap.scrollTop += y - 60;
     }
   }, stopPlay);
@@ -1241,6 +1242,35 @@ function applyInstruments(list) {
   S.sel = null; S.last = null; S.range = null; S.selSpanner = null; S.cur = { g: 0, v: 0, m: 0, t: 0 }; S.view = null;
 }
 
+// Formato → Estilo (como no MuseScore)
+function openStyle() {
+  const st = S.score.style || {};
+  const f = $('#dlgStyle form');
+  f.scale.value = Math.round((st.scale || 1) * 100);
+  f.staffGap.value = Math.round((st.staffGap || 1) * 100);
+  f.sysGap.value = st.sysGap == null ? 20 : st.sysGap;
+  f.noteSpacing.value = Math.round((st.noteSpacing || 1) * 100);
+  f.perLine.value = st.perLine || 0;
+  f.hideEmpty.checked = !!st.hideEmpty;
+  f.showTempo.checked = !S.score.hideTempo;
+  $('#dlgStyle').showModal();
+}
+function applyStyle() {
+  const f = $('#dlgStyle form');
+  const clamp = (v, a, b, d) => { const n = +v; return Number.isFinite(n) ? Math.max(a, Math.min(b, n)) : d; };
+  edit(() => {
+    S.score.style = {
+      scale: clamp(f.scale.value, 50, 200, 100) / 100,
+      staffGap: clamp(f.staffGap.value, 60, 250, 100) / 100,
+      sysGap: clamp(f.sysGap.value, 0, 200, 20),
+      noteSpacing: clamp(f.noteSpacing.value, 50, 250, 100) / 100,
+      perLine: Math.round(clamp(f.perLine.value, 0, 16, 0)),
+      hideEmpty: f.hideEmpty.checked,
+    };
+    if (f.showTempo.checked) delete S.score.hideTempo; else S.score.hideTempo = true;
+  });
+}
+
 function openProps() {
   const f = $('#dlgProps form');
   f.title.value = S.score.title; f.subtitle.value = S.score.subtitle || ''; f.composer.value = S.score.composer || ''; f.lyricist.value = S.score.lyricist || '';
@@ -1389,6 +1419,7 @@ const CMD = {
   exportXml: () => saveFile('xml'),
   exportMidi: () => download(safeName(S.score.title) + '.mid', toMIDI(S.score, buildTimeline(S.score)), 'audio/midi'),
   print: openPrint,
+  style: openStyle,
   help: () => $('#dlgHelp').showModal(),
   undo, redo,
   play: togglePlay,
@@ -1556,7 +1587,7 @@ function closeMenus() { $$('.menu').forEach((m) => { m.hidden = true; }); }
 
 function scorePoint(e) {
   const r = S.layout.svg.getBoundingClientRect();
-  return { x: (e.clientX - r.left) / S.zoom, y: (e.clientY - r.top) / S.zoom };
+  return { x: (e.clientX - r.left) / S.layout.zoom, y: (e.clientY - r.top) / S.layout.zoom };
 }
 
 // ---------- título, subtítulo, compositor e letrista: editar tocando no texto ----------
@@ -1568,7 +1599,7 @@ function startHeaderEdit(field) {
   const el = S.layout && S.layout.svg.querySelector(`[data-field="${field}"]`);
   if (!el) return;
   const r = el.getBoundingClientRect();
-  const size = parseFloat(el.getAttribute('font-size')) * S.zoom;
+  const size = parseFloat(el.getAttribute('font-size')) * S.layout.zoom;
   const anchor = el.getAttribute('text-anchor') || 'start';
   const inp = document.createElement('input');
   inp.className = 'header-edit';
@@ -1884,6 +1915,11 @@ function bind() {
   });
   $('#verseUp').addEventListener('click', () => { applyText($('#textInput').value.trim()); setVerse(textVerse - 1); $('#textInput').focus(); });
   $('#verseDown').addEventListener('click', () => { applyText($('#textInput').value.trim()); setVerse(textVerse + 1); $('#textInput').focus(); });
+  $('#dlgStyle').addEventListener('close', () => { if ($('#dlgStyle').returnValue === 'ok') applyStyle(); });
+  $('#styleReset').addEventListener('click', () => {
+    const f = $('#dlgStyle form');
+    f.scale.value = 100; f.staffGap.value = 100; f.sysGap.value = 20; f.noteSpacing.value = 100; f.perLine.value = 0; f.hideEmpty.checked = false; f.showTempo.checked = true;
+  });
   $('#dlgTranspose').addEventListener('close', () => { if ($('#dlgTranspose').returnValue === 'ok') applyTransposeDialog(); });
   $('#dlgInstCh').addEventListener('close', () => {
     if ($('#dlgInstCh').returnValue !== 'ok') return;

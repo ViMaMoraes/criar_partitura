@@ -24,6 +24,7 @@
       <div class="menu" id="menu-edit" hidden>
         <button data-cmd="instruments">Instrumentos…</button>
         <button data-cmd="props">Propriedades da partitura…</button>
+        <button data-cmd="style">Estilo (tamanho, espaçamento, pautas vazias)…</button>
         <hr>
         <button data-cmd="addMeasure">Adicionar compasso no final <small>Ctrl+B</small></button>
         <button data-cmd="insertMeasure">Inserir compasso antes da seleção <small>Ins</small></button>
@@ -175,6 +176,28 @@
       <div class="actions">
         <button value="cancel" class="btn">Cancelar</button>
         <button value="ok" class="btn primary">Imprimir</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Estilo -->
+  <dialog id="dlgStyle">
+    <form method="dialog" class="dlg">
+      <h2>Estilo</h2>
+      <div class="grid2">
+        <label>Tamanho da pauta (%)<input name="scale" type="number" min="50" max="200" step="5"></label>
+        <label>Espaço entre pautas (%)<input name="staffGap" type="number" min="60" max="250" step="5"></label>
+        <label>Espaço entre linhas de música (sistemas)<input name="sysGap" type="number" min="0" max="200" step="5"></label>
+        <label>Espaçamento das notas (%)<input name="noteSpacing" type="number" min="50" max="250" step="5"></label>
+        <label>Compassos por linha (0 = automático)<input name="perLine" type="number" min="0" max="16"></label>
+      </div>
+      <label class="radio"><input type="checkbox" name="hideEmpty"> Esconder pautas vazias (a partir da 2ª linha, como no MuseScore)</label>
+      <label class="radio"><input type="checkbox" name="showTempo"> Mostrar o andamento (♩ =) no início</label>
+      <p class="hint">Vale para a tela, a impressão e o PDF.</p>
+      <div class="actions">
+        <button type="button" class="btn" id="styleReset">Restaurar padrão</button>
+        <button value="cancel" class="btn">Cancelar</button>
+        <button value="ok" class="btn primary">Aplicar</button>
       </div>
     </form>
   </dialog>

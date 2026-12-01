@@ -131,9 +131,12 @@ function measureMinWidth(score, staves, m) {
 export function renderScore(el, score, opts) {
   const vf = VF();
   const zoom = opts.zoom || 1;
-  const W = Math.max(560, Math.floor((opts.width || el.clientWidth || 900) / zoom));
+  const st0 = score.style || {};
+  const scale = st0.scale || 1; // tamanho da pauta
+  const W = Math.max(480, Math.floor((opts.width || el.clientWidth || 900) / (zoom * scale)));
+  const gapF = st0.staffGap || 1, sysGap = st0.sysGap == null ? 20 : st0.sysGap, noteF = st0.noteSpacing || 1, perLine = st0.perLine || 0;
   const only = opts.only != null && score.parts[opts.only] ? opts.only : null;
-  const staves = staffList(score).map((x, g) => ({ ...x, g })).filter((x) => only == null || x.p === only);
+  const staves = staffList(score).map((x, g) => ({ ...x, g })).filter((x) => only == null || x.p === only).map((x, oi) => ({ ...x, oi }));
   const parts = only == null ? score.parts : [score.parts[only]];
   const nM = measureCount(score);
   const timeStrAt = (m) => timeAt(score, m).join('/');
@@ -159,7 +162,7 @@ export function renderScore(el, score, opts) {
     } else units.push({ ms: [m], mm: false });
   }
   units.forEach((u) => { if (u.ms.length < 2) u.mm = false; });
-  const unitW = (u) => (u.mm ? 130 : measureMinWidth(score, staves, u.ms[0]));
+  const unitW = (u) => (u.mm ? 130 : measureMinWidth(score, staves, u.ms[0]) * noteF);
 
   // --- distribui em sistemas (linhas) ---
   const systems = [];
@@ -168,6 +171,7 @@ export function renderScore(el, score, opts) {
     let w = unitW(u) + (cur && cur.units.length ? 0 : begW(u.ms[0]));
     if (cur && cur.sum + w > cur.avail && cur.units.length) cur = null;
     if (cur && mprops(score, u.ms[0]).brk) cur = null; // quebra de linha manual
+    if (cur && perLine && cur.measures.length >= perLine) cur = null; // compassos por linha (Estilo)
     if (!cur) {
       const left = systems.length === 0 ? leftFirst : leftOther;
       cur = { units: [], measures: [], widths: [], sum: 0, avail: W - left - right, left };
@@ -192,21 +196,31 @@ export function renderScore(el, score, opts) {
   const hasFig = staves.map(({ staff }) => anyEv(staff, (e) => e.fig));
   const topOf = (m) => { const p = mprops(score, m); return m === 0 || p.volta || p.reh || p.bpm || p.tempoText || p.jump || p.marker; };
   let y = score.title || score.composer || only != null || opts.placeholders ? 120 : 30;
+  const emptyIn = (staff, ms) => ms.every((m) => {
+    const tr = [staff.measures[m], ...Object.values(staff.voices || {}).map((v) => v[m] || [])];
+    return tr.every((meas) => meas.every((e) => e.rest && !e.dyn && !e.text && !e.harm));
+  });
+  systems.forEach((sys, si) => {
+    if (!st0.hideEmpty || only != null || si === 0 || staves.length < 2) { sys.vis = staves; return; }
+    const keepParts = new Set(staves.filter(({ staff }) => !emptyIn(staff, sys.measures)).map((x) => x.p));
+    if (!keepParts.size) keepParts.add(staves[0].p);
+    sys.vis = staves.filter((x) => keepParts.has(x.p));
+  });
   for (const s of systems) {
     s.staffY = [];
     s.tabY = [];
     s.y0 = y;
     y += 30 + (s.measures.some(topOf) ? 34 : 0);
-    staves.forEach(({ s: si, part }, li) => {
-      if (hasDiag[li]) y += 92;
+    s.vis.forEach(({ s: si, part, oi }, li) => {
+      if (hasDiag[oi]) y += 92;
       s.staffY[li] = y;
       const nextSamePart = si < part.staves.length - 1;
-      const step = (nextSamePart ? 80 : 100) + (hasLyrics[li] ? 26 + (nVerses[li] - 1) * 18 : 0) + (hasDyn[li] || hasHair[li] ? 16 : 0) + (hasLyrics[li] && (hasDyn[li] || hasHair[li]) ? 10 : 0) + (hasFig[li] ? 34 : 0);
+      const step = (nextSamePart ? 80 : 100) * gapF + (hasLyrics[oi] ? 26 + (nVerses[oi] - 1) * 18 : 0) + (hasDyn[oi] || hasHair[oi] ? 16 : 0) + (hasLyrics[oi] && (hasDyn[oi] || hasHair[oi]) ? 10 : 0) + (hasFig[oi] ? 34 : 0);
       const tuning = part.tab && si === 0 && instById(part.inst).tuning;
       if (tuning) { s.tabY[li] = y + step - 20; y += step + (tuning.length - 1) * 13 + 50; }
       else y += step;
     });
-    y += 20;
+    y += sysGap;
     s.y1 = y;
   }
   const H = y + 30;
@@ -217,10 +231,10 @@ export function renderScore(el, score, opts) {
   const ctx = renderer.getContext();
   const svg = el.querySelector('svg');
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
-  svg.setAttribute('width', W * zoom);
-  svg.setAttribute('height', H * zoom);
-  svg.style.width = W * zoom + 'px';
-  svg.style.height = H * zoom + 'px';
+  svg.setAttribute('width', W * zoom * scale);
+  svg.setAttribute('height', H * zoom * scale);
+  svg.style.width = W * zoom * scale + 'px';
+  svg.style.height = H * zoom * scale + 'px';
   svg.classList.add('score-svg');
   svg.insertBefore(svgEl('rect', { x: 0, y: 0, width: W, height: H, fill: '#fff', stroke: 'none' }), svg.firstChild);
 
@@ -244,7 +258,7 @@ export function renderScore(el, score, opts) {
   }
   if (only != null) txt({ x: leftFirst, y: 40, 'font-size': 17, 'font-weight': 'bold' }, parts[0].name);
 
-  const layout = { W, H, zoom, boxes: [], systems, cols: [], svg, only };
+  const layout = { W, H, zoom: zoom * scale, boxes: [], systems, cols: [], svg, only };
   const seq = {}; // `${g}:${v}` -> [{ev, note, sys, m, t}] para ligaduras e linhas
   const sel = opts.sel;
   const isSel = (g, v, m, t) => sel && sel.g === g && (sel.v || 0) === v && sel.m === m && Math.abs(sel.t - t) < 0.01;
@@ -266,6 +280,9 @@ export function renderScore(el, score, opts) {
   };
 
   systems.forEach((sys, si) => {
+    const staves = sys.vis; // pautas visíveis neste sistema
+    const visParts = new Set(staves.map((x) => x.p));
+    const parts = (only == null ? score.parts : [score.parts[only]]).filter((pt, i) => only != null || visParts.has(i));
     let x = sys.left;
     const firstStaves = [];
     sys.units.forEach((u, k) => {
@@ -501,7 +518,7 @@ export function renderScore(el, score, opts) {
           if (ev.dyn) svgEl('text', { x: cx, y: bot + 36, 'text-anchor': 'middle', 'font-family': 'Times New Roman, serif', 'font-style': 'italic', 'font-weight': 'bold', 'font-size': 17, fill: color, stroke: 'none' }, svg).textContent = ev.dyn;
           vs.forEach((txt, k) => {
             if (!txt) return;
-            svgEl('text', { x: cx, y: bot + (hasDyn[li] || hasHair[li] ? 60 : 38) + k * 18, 'text-anchor': 'middle', 'font-family': 'Arial, sans-serif', 'font-size': 13, fill: color, stroke: 'none' }, svg).textContent = txt;
+            svgEl('text', { x: cx, y: bot + (hasDyn[staves[li].oi] || hasHair[staves[li].oi] ? 60 : 38) + k * 18, 'text-anchor': 'middle', 'font-family': 'Arial, sans-serif', 'font-size': 13, fill: color, stroke: 'none' }, svg).textContent = txt;
           });
         }));
       });
