@@ -1,9 +1,9 @@
 // Importação de arquivos do MuseScore (.mscz/.mscx) e MIDI (.mid).
 import {
-  newScore, makePart, fitMeasure, measureRest, measureLen, sortNotes, spell, staffFifths, decompose, writeAt, uid,
+  newScore, makePart, fitMeasure, pitchMidi, measureRest, measureLen, sortNotes, spell, staffFifths, decompose, writeAt, uid,
   setMprop, staffList, track, eventCovering, restsOf, evLen, measureLenAt, measureRestAt, measureStart, posAt, timeAt,
 } from './model';
-import { INSTRUMENTS, instById } from './instruments';
+import { INSTRUMENTS, instById, drumByGm, DRUMS } from './instruments';
 
 const SEMI = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 const TYPE_TICKS = { whole: 1920, half: 960, quarter: 480, eighth: 240, '16th': 120, '32nd': 60, '64th': 30, '128th': 30, breve: 1920, long: 1920 };
@@ -19,7 +19,7 @@ const MS_INST = {
   trombone: 'trombone', 'bass-trombone': 'trombone', tuba: 'tuba', timpani: 'timpani', xylophone: 'xylophone', glockenspiel: 'glock', vibraphone: 'vibraphone',
   soprano: 'soprano', alto: 'alto', tenor: 'tenor', bass: 'bass-voice', voice: 'voice', baritone: 'bass-voice', mezzo: 'alto', 'mezzo-soprano': 'alto',
   guitar: 'guitar', 'guitar-nylon': 'guitar', 'guitar-steel': 'guitar', 'electric-guitar': 'eguitar', 'electric-bass': 'ebass', 'bass-guitar': 'ebass',
-  ukulele: 'ukulele', cavaquinho: 'cavaquinho',
+  ukulele: 'ukulele', cavaquinho: 'cavaquinho', drumset: 'drumset', drums: 'drumset',
 };
 
 function instFromProgram(program) {
@@ -108,7 +108,13 @@ export function fromMSCX(text) {
     const catalog = MS_INST[msId] ? instById(MS_INST[msId]) : instFromProgram(program);
     const part = makePart(score, catalog.id, name, abbr);
     part.program = program; part.transpose = transpose;
-    const pStaffs = kids(pEl, 'Staff');
+    // pautas de tablatura do MuseScore: o app gera a tablatura a partir da pauta normal
+    const isTabStaff = (ps) => (ps.querySelector('StaffType')?.getAttribute('group') || '') === 'tablature';
+    const allStaffs = kids(pEl, 'Staff');
+    const pStaffs = allStaffs.filter((ps) => !isTabStaff(ps));
+    if (allStaffs.length !== pStaffs.length && catalog.tuning) part.tab = true;
+    const drumKit = !!(inst && (txt(inst, 'useDrumset') === '1' || msId === 'drumset'));
+    if (drumKit) { part.inst = 'drumset'; part.sound = 'drums'; }
     const instClefs = inst ? kids(inst, 'clef') : [];
     part.staves = pStaffs.map((ps, si) => {
       const sEl = staffById[ps.getAttribute('id')];
@@ -265,6 +271,7 @@ export function fromMSCX(text) {
         const graceTag = ['acciaccatura', 'appoggiatura', 'grace4', 'grace8', 'grace16', 'grace32', 'grace8after', 'grace16after', 'grace32after'].find((x) => kid(ch, x));
         const notes = kids(ch, 'Note').map((nEl) => {
           const pitch = +txt(nEl, 'pitch');
+          if (part.inst === 'drumset') { const d = drumByGm(pitch) || DRUMS[1]; return { step: d.key[0], oct: +d.key.slice(1), alter: 0 }; }
           const written = pitch - transpose;
           const tpc2 = txt(nEl, 'tpc2'), tpc = txt(nEl, 'tpc');
           return transpose ? (tpc2 !== '' ? fromTpc(+tpc2, written) : spell(written, fifthsHere)) : (tpc !== '' ? fromTpc(+tpc, written) : spell(written, fifthsHere));
@@ -410,8 +417,8 @@ export function fromMIDI(buf) {
   const groups = new Map();
   let drums = 0;
   for (const n of notes) {
-    if (n.ch === 9) { drums++; continue; }
-    const key = format === 0 ? 'c' + n.ch : 't' + n.tr + 'c' + n.ch;
+    if (n.ch === 9) drums++;
+    const key = n.ch === 9 ? 'drums' : format === 0 ? 'c' + n.ch : 't' + n.tr + 'c' + n.ch;
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push({ s: q(n.start), e: Math.max(q(n.start) + Q, q(n.end)), midi: n.note, ch: n.ch, tr: n.tr });
   }
@@ -420,7 +427,16 @@ export function fromMIDI(buf) {
   const nM = Math.max(1, Math.ceil(maxEnd / mlen));
   score.initialMeasures = nM;
 
-  for (const [, list] of groups) {
+  for (const [gk, list] of groups) {
+    if (gk === 'drums') {
+      const part = makePart(score, 'drumset', 'Bateria', 'Bat.');
+      const staff = { clef: 'percussion', measures: Array.from({ length: nM }, () => [measureRest(score)]) };
+      const toPitch = (gm) => { const d = drumByGm(gm) || DRUMS[1]; return { step: d.key[0], oct: +d.key.slice(1), alter: 0 }; };
+      writeLine(score, staff, list, 0, 0, toPitch);
+      part.staves = [staff];
+      score.parts.push(part);
+      continue;
+    }
     const ch = list[0].ch, tr = list[0].tr;
     const program = programs[ch] || 1;
     const lo = Math.min(...list.map((n) => n.midi)), hi = Math.max(...list.map((n) => n.midi));
@@ -447,12 +463,12 @@ export function fromMIDI(buf) {
   const n = Math.max(...score.parts.flatMap((p) => p.staves.map((s) => s.measures.length)));
   for (const p of score.parts) for (const s of p.staves) while (s.measures.length < n) s.measures.push([measureRest(score)]);
   score.id = uid();
-  score.importNote = drums ? `${drums} notas de bateria foram ignoradas (percussão ainda não é suportada).` : '';
+  score.importNote = '';
   return score;
 }
 
 // Escreve uma linha (uma voz, com acordes) de notas já quantizadas.
-function writeLine(score, staff, list, fifths, transpose) {
+function writeLine(score, staff, list, fifths, transpose, toPitch = null) {
   const mlen = measureLen(score);
   const byStart = new Map();
   for (const n of list) { if (!byStart.has(n.s)) byStart.set(n.s, []); byStart.get(n.s).push(n); }
@@ -474,7 +490,7 @@ function writeLine(score, staff, list, fifths, transpose) {
     const end = Math.min(next, Math.max(...group.map((n) => n.e)));
     const len = end - s;
     if (len <= 0) return;
-    const pitches = [...new Set(group.map((n) => n.midi))].map((m) => spell(m - transpose, fifths));
+    const pitches = [...new Set(group.map((n) => n.midi))].map((m) => (toPitch ? toPitch(m) : spell(m - transpose, fifths)));
     const unique = [];
     for (const p of pitches) if (!unique.some((u) => u.step === p.step && u.oct === p.oct)) unique.push(p);
     put(s, len, { rest: false, notes: sortNotes(unique) });

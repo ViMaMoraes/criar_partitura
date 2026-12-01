@@ -3,7 +3,7 @@ import * as M from './lib/model';
 import { renderScore, hitTest, pitchFromY, drawCursor, drawShadow, drawPlayhead, findBox, VOICE_COLORS } from './lib/render.js';
 import { playTone, Player, buildTimeline, ensureAudio } from './lib/audio.js';
 import { toMusicXML, importFile, toMIDI, download, safeName } from './lib/io.js';
-import { instById, INSTRUMENTS, FAMILIES } from './lib/instruments';
+import { instById, INSTRUMENTS, FAMILIES, DRUMS } from './lib/instruments';
 import { store, saveScore, restoreBackup, setThumb, allScores } from './lib/storage';
 import { makeThumb } from './lib/thumbs';
 
@@ -54,6 +54,7 @@ function playEvent(ev, g) {
 }
 function playPitch(p, g) {
   const part = partOf(g) || { sound: 'piano', transpose: 0 };
+  if (part.inst === 'drumset') { const d = DRUMS.find((x) => x.key === p.step + p.oct); return playTone(d ? d.gm : 38, 'drums', 0, 0.3, 0.8); }
   playTone(M.pitchMidi(p) + (part.transpose || 0), part.sound, 0, 0.5, 0.7);
 }
 
@@ -859,6 +860,25 @@ function transpose(semis, newKey = null, steps = null) {
 
 // Janela "Transpor" (como no MuseScore): para um tom ou por intervalo
 const INTERVALS = [[1, '2ª menor'], [2, '2ª maior'], [3, '3ª menor'], [4, '3ª maior'], [5, '4ª justa'], [6, 'Trítono'], [7, '5ª justa'], [8, '6ª menor'], [9, '6ª maior'], [10, '7ª menor'], [11, '7ª maior'], [12, 'Oitava']];
+// Bateria: cada botão é uma peça (posição fixa na pauta de percussão)
+function drumPiece(key) {
+  const p = { step: key[0], oct: +key.slice(1), alter: 0 };
+  const g = S.mode === 'input' ? S.cur.g : S.sel ? S.sel.g : null;
+  if (g == null) return toast('Toque em "Notas" e escolha a duração, ou selecione uma nota da bateria');
+  if (partOf(g).inst !== 'drumset') return toast('Essa pauta não é de bateria');
+  if (S.mode === 'input') return enterNote(p, S.chord);
+  const ev = getEv(S.sel);
+  if (!ev) return;
+  edit(() => {
+    const e = getEv(S.sel);
+    const i = e.notes.findIndex((q) => q.step === p.step && q.oct === p.oct);
+    if (e.rest) { e.rest = false; e.notes = [p]; delete e.mr; }
+    else if (i >= 0) { if (e.notes.length > 1) e.notes.splice(i, 1); }
+    else { e.notes.push(p); M.sortNotes(e.notes); }
+  });
+  playTone(DRUMS.find((d) => d.key === key).gm, 'drums', 0, 0.3, 0.8);
+}
+
 // Troca de instrumento no meio da peça (muda o som a partir da nota)
 function openInstChange() {
   const t = target();
@@ -1258,6 +1278,8 @@ const PALETTES = [
   { name: 'Repetições e saltos', items: [['m:repStart', '𝄆', 'Início de repetição'], ['m:repEnd', '𝄇', 'Fim de repetição'], ['volta:1.', '1.', 'Casa 1'], ['volta:2.', '2.', 'Casa 2'], ['volta:3.', '3.', 'Casa 3'], ['mk:segno', '𝄋', 'Segno'], ['mk:coda', '𝄌', 'Coda'], ['j:D.C.', 'D.C.', 'Da Capo'], ['j:D.C. al Fine', 'D.C. al Fine', 'Da Capo al Fine'], ['j:D.C. al Coda', 'D.C. al Coda', 'Da Capo al Coda'], ['j:D.S.', 'D.S.', 'Dal Segno'], ['j:D.S. al Fine', 'D.S. al Fine', 'Dal Segno al Fine'], ['j:D.S. al Coda', 'D.S. al Coda', 'Dal Segno al Coda'], ['j:Fine', 'Fine', 'Fine'], ['j:To Coda', 'To Coda', 'Ao Coda']] },
   { name: 'Fórmulas de compasso', items: ['2/4', '3/4', '4/4', '5/4', '6/4', '2/2', '3/8', '6/8', '9/8', '12/8', '5/8', '7/8'].map((t) => ['time:' + t, t, `Mudar para ${t} a partir do compasso selecionado`])
     .concat([['pickup:480', 'Anac. 1', 'Anacruse de 1 tempo (semínima)'], ['pickup:960', 'Anac. 2', 'Anacruse de 2 tempos'], ['pickup:1440', 'Anac. 3', 'Anacruse de 3 tempos'], ['pickup:240', 'Anac. ♪', 'Anacruse de uma colcheia'], ['pickup:0', 'Sem anac.', 'Remover anacruse']]) },
+  { name: 'Bateria', items: DRUMS.map((d) => ['drum:' + d.key, d.name.replace('Prato de ', 'Prato ').replace(' (rimshot)', ''), d.name + ' (no modo Notas entra no cursor; com nota selecionada, empilha)']) },
+  { name: 'Pautas', items: [['tab', 'TAB', 'Mostrar/ocultar tablatura (violão, guitarra, baixo, cavaquinho, ukulele)']] },
   { name: 'Notação extra', items: [['breath:comma', ',', 'Respiração'], ['breath:caesura', '//', 'Cesura'], ['line:gliss', 'gliss.', 'Glissando até a próxima nota'], ['instch', 'Instr.', 'Troca de instrumento…'], ['txt:diagram', '▦', 'Diagrama de acorde (violão)'], ['txt:fig', '6 4', 'Baixo cifrado']] },
   { name: 'Barras de compasso', items: [['bar:double', '‖', 'Barra dupla'], ['bar:final', '𝄂', 'Barra final'], ['brk', '↵', 'Quebra de linha antes do compasso']] },
   { name: 'Claves', items: [['clef:treble', '𝄞', 'Clave de Sol'], ['clef:bass', '𝄢', 'Clave de Fá'], ['clef:alto', '𝄡³', 'Clave de Dó (3ª linha)'], ['clef:tenor', '𝄡⁴', 'Clave de Dó (4ª linha)'], ['clef:treble8', '𝄞₈', 'Clave de Sol 8vb'], ['clef:percussion', '𝄥', 'Percussão']] },
@@ -1331,6 +1353,14 @@ function runPalette(id) {
     case 'txt': return openText(arg);
     case 'beam': return setEvProp('beam', arg === 'auto' ? null : arg);
     case 'stem': return flipStem();
+    case 'drum': return drumPiece(arg);
+    case 'tab': {
+      const pos = S.mode === 'input' ? S.cur : S.sel || (S.range ? { g: S.range.g0 } : null);
+      const part = pos ? partOf(pos.g) : S.score.parts.find((p) => instById(p.inst).tuning);
+      if (!part || !instById(part.inst).tuning) return toast('Selecione uma nota de violão, guitarra, baixo, cavaquinho ou ukulele');
+      edit(() => { part.tab = !part.tab; });
+      return toast(part.tab ? 'Tablatura ligada' : 'Tablatura desligada');
+    }
     case 'breath': return setEvProp('breath', arg);
     case 'instch': return openInstChange();
     case 'respell': return respell();

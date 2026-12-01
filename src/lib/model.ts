@@ -178,6 +178,7 @@ export function newScore(o: NewScoreOptions): Score {
     if (Array.isArray(p)) score.parts.push(makePart(score, p[0], p[1], p[2]));
     else score.parts.push(makePart(score, p));
   }
+  if (o.tab) for (const part of score.parts) if (instById(part.inst).tuning) part.tab = true;
   return score;
 }
 
@@ -212,7 +213,8 @@ export function clefAt(staff: Staff, m: number): Clef {
 }
 
 // Armadura escrita de um instrumento (transpositores têm armadura diferente da do tom real).
-export function staffFifths(score: Pick<Score, 'keyFifths'> & Partial<Score>, part: Pick<Part, 'transpose'>, m = 0): number {
+export function staffFifths(score: Pick<Score, 'keyFifths'> & Partial<Score>, part: Pick<Part, 'transpose'> & Partial<Part>, m = 0): number {
+  if (part.inst === 'drumset') return 0; // bateria não tem armadura
   const k = ((-(part.transpose || 0) % 12) + 12) % 12;
   let shift = (k * 7) % 12;
   if (shift > 6) shift -= 12;

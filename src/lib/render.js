@@ -1,8 +1,23 @@
 // Desenho da partitura com VexFlow + mapa de posições para clique/toque.
-import { instById } from './instruments';
+import { instById, drumAt } from './instruments';
 const instName = (id) => instById(id).name;
+// Tablatura: escolhe corda e casa para cada nota do acorde (menor casa possível, uma nota por corda)
+export function tabPositions(notes, tuning, transpose) {
+  const n = tuning.length, used = new Set(), out = [];
+  const midis = notes.map((q) => pitchMidi(q) + transpose).sort((a, b) => b - a);
+  for (const midi of midis) {
+    let best = null;
+    tuning.forEach((open, i) => {
+      const fret = midi - open;
+      if (fret < 0 || fret > 19 || used.has(i)) return;
+      if (!best || fret < best.fret) best = { i, fret };
+    });
+    if (best) { used.add(best.i); out.push({ str: n - best.i, fret: best.fret }); }
+  }
+  return out;
+}
 import {
-  DUR_VF, measureLenAt, timeAt, keyAlter, staffList, measureCount, diatonic, fromDiatonic, eventsWithTicks, staffFifths,
+  DUR_VF, pitchMidi, measureLenAt, timeAt, keyAlter, staffList, measureCount, diatonic, fromDiatonic, eventsWithTicks, staffFifths,
   voicesIn, clefAt, mprops,
 } from './model';
 
@@ -179,13 +194,17 @@ export function renderScore(el, score, opts) {
   let y = score.title || score.composer || only != null || opts.placeholders ? 120 : 30;
   for (const s of systems) {
     s.staffY = [];
+    s.tabY = [];
     s.y0 = y;
     y += 30 + (s.measures.some(topOf) ? 34 : 0);
     staves.forEach(({ s: si, part }, li) => {
       if (hasDiag[li]) y += 92;
       s.staffY[li] = y;
       const nextSamePart = si < part.staves.length - 1;
-      y += (nextSamePart ? 80 : 100) + (hasLyrics[li] ? 26 + (nVerses[li] - 1) * 18 : 0) + (hasDyn[li] || hasHair[li] ? 16 : 0) + (hasLyrics[li] && (hasDyn[li] || hasHair[li]) ? 10 : 0) + (hasFig[li] ? 34 : 0);
+      const step = (nextSamePart ? 80 : 100) + (hasLyrics[li] ? 26 + (nVerses[li] - 1) * 18 : 0) + (hasDyn[li] || hasHair[li] ? 16 : 0) + (hasLyrics[li] && (hasDyn[li] || hasHair[li]) ? 10 : 0) + (hasFig[li] ? 34 : 0);
+      const tuning = part.tab && si === 0 && instById(part.inst).tuning;
+      if (tuning) { s.tabY[li] = y + step - 20; y += step + (tuning.length - 1) * 13 + 50; }
+      else y += step;
     });
     y += 20;
     s.y1 = y;
@@ -343,7 +362,8 @@ export function renderScore(el, score, opts) {
               const key = multi ? (dir > 0 ? REST_UP : REST_DOWN)[clefName] : REST_KEY[clefName];
               n = new vf.StaveNote({ keys: [key || 'b/4'], duration: (ev.mr ? 'w' : DUR_VF[ev.dur] + 'd'.repeat(ev.dots)) + 'r', clef, align_center: !!ev.mr && !multi });
             } else {
-              const keys = ev.notes.map((q) => `${q.step.toLowerCase()}/${q.oct}`);
+              const drums = part.inst === 'drumset';
+              const keys = ev.notes.map((q) => `${q.step.toLowerCase()}/${q.oct}` + (drums && drumAt(q.step, q.oct)?.x ? '/x2' : ''));
               const o = { keys, duration: DUR_VF[ev.dur] + 'd'.repeat(ev.dots), clef };
               if (ev.stem) o.stem_direction = ev.stem; else if (dir) o.stem_direction = dir; else o.auto_stem = true;
               n = new vf.StaveNote(o);
@@ -413,9 +433,39 @@ export function renderScore(el, score, opts) {
         allVoices.push(...staffVoices.map((vo) => ({ vo, li })));
         perStaff.push({ items, li });
       });
+      // tablatura ligada: mesma música, em cordas e casas
+      const tabDraw = [];
+      staves.forEach(({ part, s: si }, li) => {
+        const tuning = part.tab && si === 0 && instById(part.inst).tuning;
+        if (!tuning || sys.tabY[li] == null) return;
+        const ts = new vf.TabStave(x, sys.tabY[li], w, { num_lines: tuning.length });
+        if (first) ts.addClef('tab');
+        ts.setNoteStartX(startX);
+        ts.setContext(ctx).draw();
+        new vf.StaveConnector(vstaves[li], ts).setType(vf.StaveConnector.type.SINGLE_LEFT).setContext(ctx).draw();
+        new vf.StaveConnector(vstaves[li], ts).setType(vf.StaveConnector.type.SINGLE_RIGHT).setContext(ctx).draw();
+        const item = perStaff.find((x2) => x2.li === li).items.find((it) => it.v === 0);
+        if (!item) return;
+        const tnotes = item.evs.map(({ ev }) => {
+          const d = ev.mr ? 'w' : DUR_VF[ev.dur] + 'd'.repeat(ev.dots);
+          if (ev.rest) return new vf.GhostNote({ duration: d });
+          const positions = tabPositions(ev.notes, tuning, part.transpose || 0);
+          if (!positions.length) return new vf.GhostNote({ duration: d });
+          return new vf.TabNote({ positions, duration: d });
+        });
+        const groups = {};
+        item.evs.forEach(({ ev }, i) => { if (ev.tup) (groups[ev.tup.id] = groups[ev.tup.id] || { tup: ev.tup, notes: [] }).notes.push(tnotes[i]); });
+        Object.values(groups).forEach((gp) => { try { new vf.Tuplet(gp.notes, { num_notes: gp.tup.n, notes_occupied: gp.tup.of }); } catch (e) { /* ignora */ } });
+        const [tn, td] = timeAt(score, m);
+        const tv = new vf.Voice({ num_beats: tn, beat_value: td }).setMode(vf.Voice.Mode.SOFT).addTickables(tnotes);
+        formatter.joinVoices([tv]);
+        allVoices.push({ vo: tv, li: -1 });
+        tabDraw.push({ tv, ts });
+      });
       const width = Math.max(20, vstaves[0].getNoteEndX() - startX - 12);
       formatter.format(allVoices.map((a) => a.vo), width);
-      allVoices.forEach(({ vo, li }) => vo.draw(ctx, vstaves[li]));
+      allVoices.forEach(({ vo, li }) => { if (li >= 0) vo.draw(ctx, vstaves[li]); });
+      tabDraw.forEach(({ tv, ts }) => tv.draw(ctx, ts));
       allBeams.forEach((b) => b.setContext(ctx).draw());
       allTuplets.forEach((t) => t.setContext(ctx).draw());
 

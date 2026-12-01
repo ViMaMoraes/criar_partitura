@@ -32,6 +32,8 @@
   let chosen = $state<string | null>(null);
   let parts = $state<PartItem[]>(initial.length ? initial.map((p) => ({ ...p, key: k() })) : []);
   let selectedPart = $state<string | null>(null);
+  let showTab = $state(false);
+  const hasTabInst = $derived(parts.some((p) => !!instById(p.inst).tuning));
 
   // Etapa 2
   let title = $state('');
@@ -81,6 +83,7 @@
   function useTemplate(id: string) {
     const t = TEMPLATES.find((x) => x.id === id)!;
     parts = t.parts.map(fromTpl);
+    showTab = !!t.tab;
     tab = 'inst';
   }
 
@@ -99,7 +102,7 @@
     }
     onCreate?.({
       title: title.trim() || 'Sem título', subtitle: subtitle.trim(), composer: composer.trim(), lyricist: lyricist.trim(),
-      keyFifths, timeNum, timeDen, tempo: Math.max(20, Math.min(400, tempo || 100)), measures: Math.max(1, Math.min(999, measures || 32)),
+      keyFifths, timeNum, timeDen, tab: showTab && hasTabInst, tempo: Math.max(20, Math.min(400, tempo || 100)), measures: Math.max(1, Math.min(999, measures || 32)),
       parts: parts.map((p): TemplatePart => {
         const inst = instById(p.inst);
         const abbr = p.name === inst.name ? inst.abbr : inst.abbr.replace(/\.$/, '') + '.' + (p.name.startsWith(inst.name) ? p.name.slice(inst.name.length) : '');
@@ -175,6 +178,9 @@
                   <button title="Remover" aria-label="Remover" class="x" onclick={() => removePart(p.key!)}>✕</button>
                 </div>
               {/each}
+              {#if hasTabInst && mode === 'new'}
+                <label class="tabopt"><input type="checkbox" bind:checked={showTab} /> Mostrar tablatura (violão, guitarra, baixo…)</label>
+              {/if}
               {#if !parts.length}
                 <p class="hint pad">Toque num instrumento e em <b>Adicionar</b> (ou no ＋). Você também pode usar um modelo pronto, como quarteto de cordas ou orquestra.</p>
               {/if}
@@ -278,6 +284,8 @@
   .row input { flex: 1; min-width: 0; }
   .row button { width: 40px; height: 40px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel-2); cursor: pointer; color: var(--text); }
   .row .x { color: var(--danger); }
+  .tabopt { flex-direction: row; align-items: center; gap: 10px; padding: 12px 6px; color: var(--text); font-size: 15px; }
+  .tabopt input { min-height: 0; width: 22px; height: 22px; }
   .num { width: 22px; text-align: center; color: var(--muted); font-size: 13px; }
   .templates { flex: 1; overflow: auto; padding: 16px 22px; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; align-content: start; }
   .tpl { text-align: left; padding: 16px; border-radius: 12px; border: 2px solid var(--line); background: var(--panel-2); cursor: pointer; color: var(--text); }

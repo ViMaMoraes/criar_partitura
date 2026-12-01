@@ -32,6 +32,7 @@ export const INSTRUMENTS: Instrument[] = [
   { id: 'timpani', family: 'percussao', name: 'Tímpanos', abbr: 'Timp.', clefs: ['bass'], transpose: 0, program: 48, sound: 'timp' },
   { id: 'xylophone', family: 'percussao', name: 'Xilofone', abbr: 'Xil.', clefs: ['treble'], transpose: 12, program: 14, sound: 'mallet' },
   { id: 'glock', family: 'percussao', name: 'Glockenspiel', abbr: 'Glock.', clefs: ['treble'], transpose: 24, program: 10, sound: 'mallet' },
+  { id: 'drumset', family: 'percussao', name: 'Bateria', abbr: 'Bat.', clefs: ['percussion'], transpose: 0, program: 1, sound: 'drums' },
   { id: 'vibraphone', family: 'percussao', name: 'Vibrafone', abbr: 'Vib.', clefs: ['treble'], transpose: 0, program: 12, sound: 'mallet' },
   // Teclados
   { id: 'piano', family: 'teclados', name: 'Piano', abbr: 'Pno.', clefs: ['treble', 'bass'], transpose: 0, program: 1, sound: 'piano' },
@@ -45,11 +46,11 @@ export const INSTRUMENTS: Instrument[] = [
   { id: 'bass-voice', family: 'vozes', name: 'Baixo', abbr: 'B.', clefs: ['bass'], transpose: 0, program: 53, sound: 'voice' },
   { id: 'voice', family: 'vozes', name: 'Voz', abbr: 'Vz.', clefs: ['treble'], transpose: 0, program: 53, sound: 'voice' },
   // Cordas dedilhadas
-  { id: 'guitar', family: 'cordas-dedilhadas', name: 'Violão', abbr: 'Vlão.', clefs: ['treble8'], transpose: -12, program: 25, sound: 'pluck' },
-  { id: 'eguitar', family: 'cordas-dedilhadas', name: 'Guitarra', abbr: 'Guit.', clefs: ['treble8'], transpose: -12, program: 28, sound: 'pluck' },
-  { id: 'ebass', family: 'cordas-dedilhadas', name: 'Baixo elétrico', abbr: 'Bx.', clefs: ['bass'], transpose: -12, program: 34, sound: 'pluck' },
-  { id: 'cavaquinho', family: 'cordas-dedilhadas', name: 'Cavaquinho', abbr: 'Cav.', clefs: ['treble'], transpose: 0, program: 26, sound: 'pluck' },
-  { id: 'ukulele', family: 'cordas-dedilhadas', name: 'Ukulele', abbr: 'Uk.', clefs: ['treble'], transpose: 0, program: 25, sound: 'pluck' },
+  { id: 'guitar', family: 'cordas-dedilhadas', name: 'Violão', abbr: 'Vlão.', clefs: ['treble8'], transpose: -12, program: 25, sound: 'pluck', tuning: [40, 45, 50, 55, 59, 64] },
+  { id: 'eguitar', family: 'cordas-dedilhadas', name: 'Guitarra', abbr: 'Guit.', clefs: ['treble8'], transpose: -12, program: 28, sound: 'pluck', tuning: [40, 45, 50, 55, 59, 64] },
+  { id: 'ebass', family: 'cordas-dedilhadas', name: 'Baixo elétrico', abbr: 'Bx.', clefs: ['bass'], transpose: -12, program: 34, sound: 'pluck', tuning: [28, 33, 38, 43] },
+  { id: 'cavaquinho', family: 'cordas-dedilhadas', name: 'Cavaquinho', abbr: 'Cav.', clefs: ['treble'], transpose: 0, program: 26, sound: 'pluck', tuning: [62, 67, 71, 74] },
+  { id: 'ukulele', family: 'cordas-dedilhadas', name: 'Ukulele', abbr: 'Uk.', clefs: ['treble'], transpose: 0, program: 25, sound: 'pluck', tuning: [67, 60, 64, 69] },
   // Cordas (orquestra)
   { id: 'violin', family: 'cordas', name: 'Violino', abbr: 'Vl.', clefs: ['treble'], transpose: 0, program: 41, sound: 'strings' },
   { id: 'viola', family: 'cordas', name: 'Viola', abbr: 'Vla.', clefs: ['alto'], transpose: 0, program: 42, sound: 'strings' },
@@ -66,7 +67,9 @@ export const TEMPLATES: Template[] = [
   { id: 'violao', name: 'Violão', parts: ['guitar'] },
   { id: 'satb', name: 'Coral SATB', parts: ['soprano', 'alto', 'tenor', 'bass-voice'] },
   { id: 'quarteto', name: 'Quarteto de cordas', parts: [['violin', 'Violino I', 'Vl. I'], ['violin', 'Violino II', 'Vl. II'], 'viola', 'cello'] },
-  { id: 'banda', name: 'Banda (guitarra, baixo, piano, voz)', parts: ['voice', 'eguitar', 'ebass', 'piano'] },
+  { id: 'banda', name: 'Banda (voz, guitarra, baixo, teclado, bateria)', parts: ['voice', 'eguitar', 'ebass', 'piano', 'drumset'] },
+  { id: 'violao-tab', name: 'Violão com tablatura', parts: ['guitar'], tab: true },
+  { id: 'bateria', name: 'Bateria', parts: ['drumset'] },
   { id: 'metais', name: 'Quinteto de metais', parts: [['trumpet', 'Trompete I', 'Tpt. I'], ['trumpet', 'Trompete II', 'Tpt. II'], 'horn', 'trombone', 'tuba'] },
   {
     id: 'orquestra', name: 'Orquestra sinfônica',
@@ -75,3 +78,22 @@ export const TEMPLATES: Template[] = [
   },
   { id: 'vazio', name: 'Em branco (escolher instrumentos depois)', parts: ['piano'] },
 ];
+
+// ---------- bateria ----------
+// Posição na pauta (nota escrita) → peça da bateria (número de percussão General MIDI)
+export interface DrumPiece { key: string; name: string; gm: number; x?: boolean }
+export const DRUMS: DrumPiece[] = [
+  { key: 'F4', name: 'Bombo', gm: 36 },
+  { key: 'C5', name: 'Caixa', gm: 38 },
+  { key: 'G5', name: 'Chimbal', gm: 42, x: true },
+  { key: 'D4', name: 'Chimbal (pé)', gm: 44, x: true },
+  { key: 'A5', name: 'Prato de ataque', gm: 49, x: true },
+  { key: 'F5', name: 'Prato de condução', gm: 51, x: true },
+  { key: 'E5', name: 'Tom 1', gm: 50 },
+  { key: 'D5', name: 'Tom 2', gm: 47 },
+  { key: 'A4', name: 'Surdo', gm: 43 },
+  { key: 'B4', name: 'Aro (rimshot)', gm: 37, x: true },
+];
+export const drumAt = (step: string, oct: number) => DRUMS.find((d) => d.key === step + oct) || null;
+export const drumByGm = (gm: number) => DRUMS.find((d) => d.gm === gm) || null;
+export const isDrums = (instId: string) => instId === 'drumset';

@@ -1,5 +1,5 @@
 // Sintetizador simples (Web Audio) e reprodução da partitura.
-import { instById } from './instruments';
+import { instById, drumAt } from './instruments';
 import { pitchMidi, evLen, measureLenAt, measureCount, mprops, tempoAt } from './model';
 
 let ctx = null, master = null;
@@ -32,7 +32,45 @@ const SOUNDS = {
   timp: { waves: [['sine', 1, 0.8], ['triangle', 1.5, 0.12]], a: 0.004, decay: 1.6, sustain: 0, r: 0.3 },
 };
 
+// Bateria sintetizada (número de percussão General MIDI)
+let noiseBuf = null;
+function noise(c) {
+  if (noiseBuf && noiseBuf.sampleRate === c.sampleRate) return noiseBuf;
+  noiseBuf = c.createBuffer(1, c.sampleRate, c.sampleRate);
+  const d = noiseBuf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  return noiseBuf;
+}
+export function playDrum(gm, when = 0, vel = 0.8, c = ensureAudio(), out = master) {
+  const t0 = Math.max(c.currentTime, when || c.currentTime);
+  const g = c.createGain();
+  g.connect(out);
+  const amp = 0.5 * vel;
+  const tone = (f0, f1, dec, type = 'sine', a = 1) => {
+    const o = c.createOscillator(), og = c.createGain();
+    o.type = type; o.frequency.setValueAtTime(f0, t0); o.frequency.exponentialRampToValueAtTime(f1, t0 + dec);
+    og.gain.setValueAtTime(amp * a, t0); og.gain.exponentialRampToValueAtTime(0.0001, t0 + dec);
+    o.connect(og).connect(g); o.start(t0); o.stop(t0 + dec + 0.05);
+  };
+  const hiss = (dec, hp, a = 1, bp = null) => {
+    const src = c.createBufferSource(); src.buffer = noise(c);
+    const f = c.createBiquadFilter(); f.type = bp ? 'bandpass' : 'highpass'; f.frequency.value = bp || hp;
+    const ng = c.createGain(); ng.gain.setValueAtTime(amp * a, t0); ng.gain.exponentialRampToValueAtTime(0.0001, t0 + dec);
+    src.connect(f).connect(ng).connect(g); src.start(t0); src.stop(t0 + dec + 0.05);
+  };
+  if (gm === 35 || gm === 36) tone(150, 45, 0.35, 'sine', 1.4);
+  else if (gm === 38 || gm === 40) { tone(220, 160, 0.12, 'triangle', 0.6); hiss(0.18, 1500, 0.8); }
+  else if (gm === 37) hiss(0.05, 2500, 0.7, 3000);
+  else if (gm === 42 || gm === 44) hiss(0.06, 7000, 0.5);
+  else if (gm === 46) hiss(0.35, 7000, 0.5);
+  else if (gm === 49 || gm === 57) hiss(1.4, 5000, 0.55);
+  else if (gm === 51 || gm === 59) { hiss(0.9, 8000, 0.3); tone(620, 600, 0.8, 'sine', 0.08); }
+  else if (gm >= 41 && gm <= 50) { const f = 80 + (gm - 41) * 22; tone(f * 1.4, f, 0.35, 'sine', 1); }
+  else hiss(0.15, 3000, 0.6);
+}
+
 export function playTone(midi, sound = 'piano', when = 0, dur = 0.4, vel = 0.75) {
+  if (sound === 'drums') return playDrum(midi, when, vel);
   const c = ensureAudio();
   const s = SOUNDS[sound] || SOUNDS.piano;
   const t0 = Math.max(c.currentTime, when || c.currentTime);
@@ -166,7 +204,8 @@ export function buildTimeline(score) {
               }
               const arts = ev.art || [];
               for (const q of ev.notes) {
-                const midi = pitchMidi(q) + shift;
+                const dr = part.inst === 'drumset' ? drumAt(q.step, q.oct) : null;
+                const midi = part.inst === 'drumset' ? (dr ? dr.gm : 38) : pitchMidi(q) + shift;
                 let nn = open.get(midi);
                 if (nn) nn.len += l;
                 else {

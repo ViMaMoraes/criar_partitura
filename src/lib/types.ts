@@ -72,6 +72,8 @@ export interface Part {
   sound: string;
   transpose: number;
   staves: Staff[];
+  /** Mostrar tablatura ligada à pauta. */
+  tab?: boolean;
 }
 
 export interface Pos {
@@ -145,6 +147,8 @@ export interface Instrument {
   transpose: number;
   program: number;
   sound: string;
+  /** Afinação (MIDI real, da corda mais grave para a mais aguda) para a tablatura. */
+  tuning?: number[];
 }
 
 export type TemplatePart = string | [string, string, string];
@@ -153,6 +157,8 @@ export interface Template {
   id: string;
   name: string;
   parts: TemplatePart[];
+  /** Mostrar tablatura nos instrumentos de corda dedilhada. */
+  tab?: boolean;
 }
 
 export interface NewScoreOptions {
@@ -166,4 +172,5 @@ export interface NewScoreOptions {
   keyFifths?: number;
   measures?: number;
   parts: TemplatePart[];
+  tab?: boolean;
 }

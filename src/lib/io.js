@@ -4,7 +4,7 @@ import {
   staffList, voicesIn, eventsWithTicks, eventCovering, mprops, setMprop, keyAt, track,
 } from './model';
 import { fromMSCX, fromMIDI } from './import-extra.js';
-import { INSTRUMENTS, instById } from './instruments';
+import { INSTRUMENTS, instById, DRUMS, drumAt } from './instruments';
 import { chordFrets } from './render.js';
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -66,6 +66,12 @@ export function toMusicXML(score) {
   score.parts.forEach((p, i) => {
     const id = 'P' + (i + 1);
     L.push(`<score-part id="${id}"><part-name>${esc(p.name)}</part-name><part-abbreviation>${esc(p.abbr)}</part-abbreviation>`);
+    if (p.inst === 'drumset') {
+      // bateria: um "instrumento" por peça, com o som de percussão do General MIDI
+      L.push(DRUMS.map((d) => `<score-instrument id="${id}-I${d.gm}"><instrument-name>${esc(d.name)}</instrument-name></score-instrument>`).join(''));
+      L.push(DRUMS.map((d) => `<midi-instrument id="${id}-I${d.gm}"><midi-channel>10</midi-channel><midi-unpitched>${d.gm + 1}</midi-unpitched></midi-instrument>`).join('') + '</score-part>');
+      return;
+    }
     L.push(`<score-instrument id="${id}-I1"><instrument-name>${esc(p.name)}</instrument-name></score-instrument>`);
     L.push(`<midi-instrument id="${id}-I1"><midi-channel>${(i % 15) + 1 >= 10 ? (i % 15) + 2 : (i % 15) + 1}</midi-channel><midi-program>${p.program}</midi-program></midi-instrument></score-part>`);
   });
@@ -188,12 +194,16 @@ export function toMusicXML(score) {
                 const key = q.step + q.oct;
                 const stop = tiedIn[tk].has(key), start = !!ev.tie;
                 if (start) nextIn.add(key);
-                let n = '<note>' + (k > 0 ? '<chord/>' : '') + pitchXml(q) + `<duration>${dur}</duration>`;
+                const drum = part.inst === 'drumset' ? drumAt(q.step, q.oct) : null;
+                const pxml = part.inst === 'drumset' ? `<unpitched><display-step>${q.step}</display-step><display-octave>${q.oct}</display-octave></unpitched>` : pitchXml(q);
+                let n = '<note>' + (k > 0 ? '<chord/>' : '') + pxml + `<duration>${dur}</duration>`;
                 if (stop) n += '<tie type="stop"/>';
                 if (start) n += '<tie type="start"/>';
+                if (drum) n += `<instrument id="P${pi + 1}-I${drum.gm}"/>`;
                 n += `<voice>${voice}</voice><type>${DUR_XML[ev.dur]}</type>${'<dot/>'.repeat(ev.dots)}`;
                 if (ev.tup) n += `<time-modification><actual-notes>${ev.tup.n}</actual-notes><normal-notes>${ev.tup.of}</normal-notes></time-modification>`;
                 if (ev.stem) n += `<stem>${ev.stem > 0 ? 'up' : 'down'}</stem>`;
+                if (drum && drum.x) n += '<notehead>x</notehead>';
                 n += `<staff>${si + 1}</staff>`;
                 const no = [];
                 if (stop) no.push('<tied type="stop"/>');
@@ -344,6 +354,8 @@ export async function fromMusicXML(text) {
     const voiceMap = {}; // staff -> { xmlVoice: v }
     const open = {}; // linhas abertas
     const measures = [...partEl.querySelectorAll(':scope > measure')];
+    const tabStaves = new Set();
+    let hasUnpitched = false;
     let voltaLab = null;
     measures.forEach((mEl, mi) => {
       const cur = {}; // staff -> v -> events
@@ -364,6 +376,7 @@ export async function fromMusicXML(text) {
           if (ch.querySelector('divisions')) divisions = +q(ch, 'divisions') || 1;
           if (ch.querySelector('staves')) nStaves = +q(ch, 'staves') || 1;
           ch.querySelectorAll('clef').forEach((c) => {
+            if ((c.querySelector('sign')?.textContent || '').toUpperCase() === 'TAB') tabStaves.add(+(c.getAttribute('number') || 1));
             const k = +(c.getAttribute('number') || 1);
             if (!clefs[k]) clefs[k] = clefFromXml(c);
             else if (mi > 0) (clefCh[k] = clefCh[k] || {})[mi] = clefFromXml(c);
@@ -442,7 +455,10 @@ export async function fromMusicXML(text) {
           if (ch.querySelector('cue')) continue;
           const st = +(q(ch, 'staff') || 1);
           const isChord = !!ch.querySelector('chord');
-          const pitchEl = ch.querySelector('pitch');
+          if (tabStaves.has(st)) continue; // pauta de tablatura: o app gera a sua a partir da pauta normal
+          const unp = ch.querySelector('unpitched');
+          if (unp) hasUnpitched = true;
+          const pitchEl = ch.querySelector('pitch') || (unp ? { querySelector: (x) => unp.querySelector(x === 'step' ? 'display-step' : x === 'octave' ? 'display-octave' : x) } : null);
           const p = pitchEl ? { step: q(pitchEl, 'step'), oct: +q(pitchEl, 'octave'), alter: Math.round(+q(pitchEl, 'alter') || 0) } : null;
           if (ch.querySelector('grace')) {
             if (!p) continue;
@@ -563,13 +579,16 @@ export async function fromMusicXML(text) {
     });
     if (pIndex === 0) firstPartTranspose = transpose;
     const lname = info.name.toLowerCase();
-    const inst = INSTRUMENTS.find((i) => i.name.toLowerCase() === lname) || INSTRUMENTS.find((i) => lname.startsWith(i.name.toLowerCase().split(' ')[0])) || null;
+    let inst = INSTRUMENTS.find((i) => i.name.toLowerCase() === lname) || INSTRUMENTS.find((i) => lname.startsWith(i.name.toLowerCase().split(' ')[0])) || null;
+    if (hasUnpitched && clefs[1] === 'percussion') inst = instById('drumset');
     const part = makePart(score, inst ? inst.id : 'piano', info.name, info.abbr || (inst ? inst.abbr : info.name.slice(0, 4) + '.'));
     part.program = info.program || part.program;
     part.sound = inst ? inst.sound : SOUND_BY_PROGRAM(part.program);
     part.transpose = transpose;
     part.staves = [];
+    if (tabStaves.size && instById(part.inst).tuning) part.tab = true;
     for (let st = 1; st <= nStaves; st++) {
+      if (tabStaves.has(st)) continue;
       const build = (v) => Array.from({ length: nMall }, (_, mi) => {
         const evs = ((data[st] || {})[v] || [])[mi] || [];
         const extra = v > 0;
@@ -587,7 +606,7 @@ export async function fromMusicXML(text) {
       part.staves.push(staff);
     }
     score.parts.push(part);
-    gBase += nStaves;
+    gBase += part.staves.length;
   });
   if (!score.parts.length) throw new Error('Nenhum instrumento encontrado');
   // a armadura no MusicXML é a escrita; converte para o tom real usando a 1ª parte
@@ -650,6 +669,7 @@ export function toMIDI(score, timeline) {
   tracks.push(t0);
   score.parts.forEach((part, i) => {
     let ch = i % 15; if (ch >= 9) ch++;
+    if (part.inst === 'drumset') ch = 9; // bateria: canal 10 do General MIDI
     const evs = [];
     let prog = part.program;
     timeline.notes.filter((n) => n.part === i).forEach((n) => {
@@ -662,7 +682,7 @@ export function toMIDI(score, timeline) {
     });
     const prio = (st) => ((st & 0xf0) === 0xc0 ? 0 : (st & 0xf0) === 0x80 ? 1 : 2);
     evs.sort((a, b) => a[0] - b[0] || prio(a[1]) - prio(b[1]));
-    const data = [0, 0xff, 0x03, ...vlq(part.name.length), ...str(part.name.replace(/[^\x20-\x7e]/g, '?')), 0, 0xc0 | ch, Math.max(0, part.program - 1)];
+    const data = [0, 0xff, 0x03, ...vlq(part.name.length), ...str(part.name.replace(/[^\x20-\xff]/g, '?')), 0, 0xc0 | ch, Math.max(0, part.program - 1)];
     let last = 0;
     for (const e of evs) { data.push(...vlq(e[0] - last), e[1], e[2]); if (e[3] != null) data.push(e[3]); last = e[0]; }
     data.push(0, 0xff, 0x2f, 0);
