@@ -1,0 +1,72 @@
+# MVCriaPartitura
+
+Editor de partituras feito para tablet (pensado para o Galaxy Tab S10 com S Pen), que funciona no navegador e pode ser **instalado como app** (PWA), inclusive sem internet.
+
+A entrada de notas segue o jeito do MuseScore: modo **N**, letras **A–G**, durações **1–7**, ponto, pausa, ligadura, setas para altura, Ctrl+↑/↓ para oitava etc. Também dá para escrever só no toque ou com a caneta, direto na pauta ou pelo teclado de piano na tela.
+
+## O que já faz
+
+- **Qualquer instrumento ou orquestra**: 35 instrumentos (madeiras, metais, percussão, teclados, vozes, cordas) e modelos prontos: piano, voz e piano, violão, coral SATB, quarteto de cordas, quinteto de metais, banda e orquestra sinfônica.
+- **Entrada de notas no estilo MuseScore**: ela sobrescreve a partir do cursor, divide notas na barra de compasso com ligadura, mantém a oitava mais próxima da nota anterior e respeita a armadura.
+- **Toque / S Pen**: toque na pauta para inserir a nota na altura tocada. Com a caneta passando por cima, aparece uma prévia (nota "fantasma"). Toque duplo começa a escrever naquele ponto. Pinça com dois dedos dá zoom.
+- **Teclado de piano na tela**, com nomes das notas em português.
+- Acordes, acidentes (𝄫 ♭ ♮ ♯ 𝄪), ponto de aumento, ligaduras, articulações (staccato, acento, tenuto, marcato, fermata), dinâmicas, **letra** (com Espaço para ir à próxima nota) e **cifras**.
+- Copiar/colar notas e trechos de compassos, transpor, inserir/excluir compassos, desfazer/refazer.
+- Propriedades: título, subtítulo, compositor, letrista, tonalidade, fórmula de compasso (as barras são refeitas sozinhas) e andamento.
+- **Reprodução** com sintetizador interno e cursor acompanhando a música.
+- **Arquivos**:
+  - salva sozinho no aparelho ("Minhas partituras");
+  - projeto `.mvcp`;
+  - **importa e exporta MusicXML** (`.musicxml`, `.xml`, `.mxl`), que é compatível com o MuseScore, Sibelius, Finale e Dorico;
+  - exporta **MIDI**;
+  - **imprime / salva em PDF**.
+
+## Como usar no Tab S10
+
+1. Abra o endereço do app no Chrome do tablet.
+2. Toque em **Instalar app**, ou no menu ⋮ do Chrome → **Adicionar à tela inicial / Instalar app**.
+3. Ele abre em tela cheia como um app normal e funciona sem internet.
+
+Com um teclado Bluetooth (como o Book Cover Keyboard) todos os atalhos do MuseScore funcionam. Veja **Arquivo → Atalhos e ajuda**.
+
+## Rodar no computador
+
+Não precisa instalar nada: só servir a pasta.
+
+```bash
+python3 -m http.server 8000
+# abra http://localhost:8000
+```
+
+## Publicar (GitHub Pages)
+
+Em **Settings → Pages**, escolha *Deploy from a branch*, selecione o branch e a pasta `/ (root)`. O app fica em `https://<usuario>.github.io/criar_partitura/`.
+
+## Estrutura
+
+| Arquivo | O que faz |
+|---|---|
+| `index.html`, `css/app.css` | Interface (barra de notas, menus, diálogos, piano) |
+| `js/app.js` | Editor: modos, atalhos, toque/caneta, comandos |
+| `js/model.js` | Modelo da partitura e operações de edição |
+| `js/render.js` | Desenho da partitura (VexFlow) e mapa de toque |
+| `js/audio.js` | Sintetizador e reprodução |
+| `js/io.js` | MusicXML, MIDI, projeto |
+| `js/instruments.js` | Catálogo de instrumentos e modelos |
+| `sw.js`, `manifest.webmanifest`, `icons/` | App instalável e modo offline |
+
+## Próximos passos (roteiro)
+
+- Várias vozes por pauta (vozes 1–4)
+- Quiálteras (tercinas etc.)
+- Ligaduras de expressão, crescendo/diminuendo, barras de repetição, casas 1 e 2
+- Mudança de tonalidade/compasso no meio da peça
+- Tablatura para violão/guitarra e percussão de altura indefinida (bateria)
+- Som mais realista (SoundFont)
+- Extração de partes individuais
+- Reconhecimento de escrita à mão com a S Pen
+
+## Licenças
+
+- Código do MVCriaPartitura: escolha do autor. Ele **não usa código do MuseScore**, então não fica preso à GPL do MuseScore.
+- [VexFlow](https://github.com/0xfe/vexflow) 4.2.5 (desenho das partituras): licença MIT, veja `vendor/VEXFLOW-LICENSE`.

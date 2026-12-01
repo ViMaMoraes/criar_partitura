@@ -1,0 +1,76 @@
+// Catálogo de instrumentos.
+// clefs: uma clave por pauta. transpose: semitons de escrito -> soando (para reprodução e MusicXML).
+// program: número de programa General MIDI (1-128). sound: timbre do sintetizador interno.
+
+export const FAMILIES = [
+  { id: 'madeiras', name: 'Madeiras' },
+  { id: 'metais', name: 'Metais' },
+  { id: 'percussao', name: 'Percussão' },
+  { id: 'teclados', name: 'Teclados' },
+  { id: 'vozes', name: 'Vozes' },
+  { id: 'cordas-dedilhadas', name: 'Cordas dedilhadas' },
+  { id: 'cordas', name: 'Cordas (orquestra)' },
+];
+
+export const INSTRUMENTS = [
+  // Madeiras
+  { id: 'piccolo', family: 'madeiras', name: 'Flautim', abbr: 'Fltm.', clefs: ['treble'], transpose: 12, program: 73, sound: 'flute' },
+  { id: 'flute', family: 'madeiras', name: 'Flauta', abbr: 'Fl.', clefs: ['treble'], transpose: 0, program: 74, sound: 'flute' },
+  { id: 'recorder', family: 'madeiras', name: 'Flauta doce', abbr: 'Fl. d.', clefs: ['treble'], transpose: 12, program: 75, sound: 'flute' },
+  { id: 'oboe', family: 'madeiras', name: 'Oboé', abbr: 'Ob.', clefs: ['treble'], transpose: 0, program: 69, sound: 'dreed' },
+  { id: 'clarinet', family: 'madeiras', name: 'Clarinete em Si♭', abbr: 'Cl.', clefs: ['treble'], transpose: -2, program: 72, sound: 'reed' },
+  { id: 'bassoon', family: 'madeiras', name: 'Fagote', abbr: 'Fg.', clefs: ['bass'], transpose: 0, program: 71, sound: 'dreed' },
+  { id: 'altosax', family: 'madeiras', name: 'Saxofone alto', abbr: 'Sax. A.', clefs: ['treble'], transpose: -9, program: 66, sound: 'reed' },
+  { id: 'tenorsax', family: 'madeiras', name: 'Saxofone tenor', abbr: 'Sax. T.', clefs: ['treble'], transpose: -14, program: 67, sound: 'reed' },
+  // Metais
+  { id: 'horn', family: 'metais', name: 'Trompa em Fá', abbr: 'Tpa.', clefs: ['treble'], transpose: -7, program: 61, sound: 'brass' },
+  { id: 'trumpet', family: 'metais', name: 'Trompete em Si♭', abbr: 'Tpt.', clefs: ['treble'], transpose: -2, program: 57, sound: 'brass' },
+  { id: 'trombone', family: 'metais', name: 'Trombone', abbr: 'Tbn.', clefs: ['bass'], transpose: 0, program: 58, sound: 'brass' },
+  { id: 'tuba', family: 'metais', name: 'Tuba', abbr: 'Tba.', clefs: ['bass'], transpose: 0, program: 59, sound: 'brass' },
+  // Percussão
+  { id: 'timpani', family: 'percussao', name: 'Tímpanos', abbr: 'Timp.', clefs: ['bass'], transpose: 0, program: 48, sound: 'timp' },
+  { id: 'xylophone', family: 'percussao', name: 'Xilofone', abbr: 'Xil.', clefs: ['treble'], transpose: 12, program: 14, sound: 'mallet' },
+  { id: 'glock', family: 'percussao', name: 'Glockenspiel', abbr: 'Glock.', clefs: ['treble'], transpose: 24, program: 10, sound: 'mallet' },
+  { id: 'vibraphone', family: 'percussao', name: 'Vibrafone', abbr: 'Vib.', clefs: ['treble'], transpose: 0, program: 12, sound: 'mallet' },
+  // Teclados
+  { id: 'piano', family: 'teclados', name: 'Piano', abbr: 'Pno.', clefs: ['treble', 'bass'], transpose: 0, program: 1, sound: 'piano' },
+  { id: 'organ', family: 'teclados', name: 'Órgão', abbr: 'Org.', clefs: ['treble', 'bass'], transpose: 0, program: 20, sound: 'organ' },
+  { id: 'epiano', family: 'teclados', name: 'Piano elétrico', abbr: 'P. el.', clefs: ['treble', 'bass'], transpose: 0, program: 5, sound: 'piano' },
+  { id: 'harp', family: 'teclados', name: 'Harpa', abbr: 'Hp.', clefs: ['treble', 'bass'], transpose: 0, program: 47, sound: 'pluck' },
+  // Vozes
+  { id: 'soprano', family: 'vozes', name: 'Soprano', abbr: 'S.', clefs: ['treble'], transpose: 0, program: 53, sound: 'voice' },
+  { id: 'alto', family: 'vozes', name: 'Contralto', abbr: 'A.', clefs: ['treble'], transpose: 0, program: 53, sound: 'voice' },
+  { id: 'tenor', family: 'vozes', name: 'Tenor', abbr: 'T.', clefs: ['treble8'], transpose: -12, program: 53, sound: 'voice' },
+  { id: 'bass-voice', family: 'vozes', name: 'Baixo', abbr: 'B.', clefs: ['bass'], transpose: 0, program: 53, sound: 'voice' },
+  { id: 'voice', family: 'vozes', name: 'Voz', abbr: 'Vz.', clefs: ['treble'], transpose: 0, program: 53, sound: 'voice' },
+  // Cordas dedilhadas
+  { id: 'guitar', family: 'cordas-dedilhadas', name: 'Violão', abbr: 'Vlão.', clefs: ['treble8'], transpose: -12, program: 25, sound: 'pluck' },
+  { id: 'eguitar', family: 'cordas-dedilhadas', name: 'Guitarra', abbr: 'Guit.', clefs: ['treble8'], transpose: -12, program: 28, sound: 'pluck' },
+  { id: 'ebass', family: 'cordas-dedilhadas', name: 'Baixo elétrico', abbr: 'Bx.', clefs: ['bass'], transpose: -12, program: 34, sound: 'pluck' },
+  { id: 'cavaquinho', family: 'cordas-dedilhadas', name: 'Cavaquinho', abbr: 'Cav.', clefs: ['treble'], transpose: 0, program: 26, sound: 'pluck' },
+  { id: 'ukulele', family: 'cordas-dedilhadas', name: 'Ukulele', abbr: 'Uk.', clefs: ['treble'], transpose: 0, program: 25, sound: 'pluck' },
+  // Cordas (orquestra)
+  { id: 'violin', family: 'cordas', name: 'Violino', abbr: 'Vl.', clefs: ['treble'], transpose: 0, program: 41, sound: 'strings' },
+  { id: 'viola', family: 'cordas', name: 'Viola', abbr: 'Vla.', clefs: ['alto'], transpose: 0, program: 42, sound: 'strings' },
+  { id: 'cello', family: 'cordas', name: 'Violoncelo', abbr: 'Vc.', clefs: ['bass'], transpose: 0, program: 43, sound: 'strings' },
+  { id: 'contrabass', family: 'cordas', name: 'Contrabaixo', abbr: 'Cb.', clefs: ['bass'], transpose: -12, program: 44, sound: 'strings' },
+];
+
+export const instById = (id) => INSTRUMENTS.find((i) => i.id === id) || INSTRUMENTS.find((i) => i.id === 'piano');
+
+// Modelos (templates), como no assistente de nova partitura.
+export const TEMPLATES = [
+  { id: 'piano', name: 'Piano', parts: ['piano'] },
+  { id: 'voz-piano', name: 'Voz e piano', parts: ['voice', 'piano'] },
+  { id: 'violao', name: 'Violão', parts: ['guitar'] },
+  { id: 'satb', name: 'Coral SATB', parts: ['soprano', 'alto', 'tenor', 'bass-voice'] },
+  { id: 'quarteto', name: 'Quarteto de cordas', parts: [['violin', 'Violino I', 'Vl. I'], ['violin', 'Violino II', 'Vl. II'], 'viola', 'cello'] },
+  { id: 'banda', name: 'Banda (guitarra, baixo, piano, voz)', parts: ['voice', 'eguitar', 'ebass', 'piano'] },
+  { id: 'metais', name: 'Quinteto de metais', parts: [['trumpet', 'Trompete I', 'Tpt. I'], ['trumpet', 'Trompete II', 'Tpt. II'], 'horn', 'trombone', 'tuba'] },
+  {
+    id: 'orquestra', name: 'Orquestra sinfônica',
+    parts: ['flute', 'oboe', 'clarinet', 'bassoon', 'horn', 'trumpet', 'trombone', 'tuba', 'timpani',
+      ['violin', 'Violino I', 'Vl. I'], ['violin', 'Violino II', 'Vl. II'], 'viola', 'cello', 'contrabass'],
+  },
+  { id: 'vazio', name: 'Em branco (escolher instrumentos depois)', parts: ['piano'] },
+];

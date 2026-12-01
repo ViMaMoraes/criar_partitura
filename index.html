@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <title>MVCriaPartitura</title>
+  <meta name="description" content="Editor de partituras para tablet: crie e edite partituras para qualquer instrumento ou orquestra.">
+  <meta name="theme-color" content="#1b2a4a">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><img src="icons/icon.svg" alt="" width="28" height="28"><span>MVCriaPartitura</span></div>
+    <div class="menu-wrap">
+      <button class="btn" data-menu="file">Arquivo ▾</button>
+      <div class="menu" id="menu-file" hidden>
+        <button data-cmd="new">Nova partitura…</button>
+        <button data-cmd="library">Minhas partituras…</button>
+        <hr>
+        <button data-cmd="open">Abrir / importar arquivo… <small>.mvcp · MusicXML · .mxl</small></button>
+        <button data-cmd="save">Salvar projeto (.mvcp)</button>
+        <hr>
+        <button data-cmd="exportXml">Exportar MusicXML <small>abre no MuseScore</small></button>
+        <button data-cmd="exportMidi">Exportar MIDI</button>
+        <button data-cmd="print">Imprimir / salvar PDF</button>
+        <hr>
+        <button data-cmd="help">Atalhos e ajuda</button>
+      </div>
+    </div>
+    <div class="menu-wrap">
+      <button class="btn" data-menu="edit">Editar ▾</button>
+      <div class="menu" id="menu-edit" hidden>
+        <button data-cmd="instruments">Instrumentos…</button>
+        <button data-cmd="props">Propriedades da partitura…</button>
+        <hr>
+        <button data-cmd="addMeasure">Adicionar compasso no final <small>Ctrl+B</small></button>
+        <button data-cmd="insertMeasure">Inserir compasso antes da seleção <small>Ins</small></button>
+        <button data-cmd="deleteMeasure">Excluir compasso(s) selecionado(s) <small>Ctrl+Del</small></button>
+        <hr>
+        <button data-cmd="copy">Copiar <small>Ctrl+C</small></button>
+        <button data-cmd="paste">Colar <small>Ctrl+V</small></button>
+        <button data-cmd="selectAll">Selecionar tudo <small>Ctrl+A</small></button>
+        <hr>
+        <button data-cmd="transposeUp">Transpor seleção/partitura +1 semitom</button>
+        <button data-cmd="transposeDown">Transpor seleção/partitura −1 semitom</button>
+      </div>
+    </div>
+    <button class="btn icon" data-cmd="undo" title="Desfazer (Ctrl+Z)" aria-label="Desfazer">↶</button>
+    <button class="btn icon" data-cmd="redo" title="Refazer (Ctrl+Y)" aria-label="Refazer">↷</button>
+    <span class="spacer"></span>
+    <button class="btn play" data-cmd="play" title="Tocar / pausar (Espaço)" aria-label="Tocar">▶</button>
+    <label class="tempo" title="Andamento (semínimas por minuto)">♩=<input id="tempoInput" type="number" min="20" max="400" inputmode="numeric"></label>
+    <div class="zoom">
+      <button class="btn icon" data-cmd="zoomOut" aria-label="Diminuir zoom">−</button>
+      <span id="zoomLabel">100%</span>
+      <button class="btn icon" data-cmd="zoomIn" aria-label="Aumentar zoom">+</button>
+    </div>
+    <button class="btn" data-cmd="togglePiano" title="Teclado de piano">🎹</button>
+    <button class="btn install" id="btnInstall" hidden>Instalar app</button>
+  </header>
+
+  <nav class="notebar" id="notebar" aria-label="Entrada de notas">
+    <button class="tool mode" data-cmd="toggleInput" title="Entrada de notas (N)"><span id="modeIcon">✎</span> <span class="lbl">Notas</span></button>
+    <span class="sep"></span>
+    <div class="group" id="durButtons"></div>
+    <button class="tool" data-cmd="dot" title="Ponto de aumento (.)"><b>•</b></button>
+    <button class="tool" data-cmd="rest" title="Pausa (0)" id="restBtn"></button>
+    <button class="tool" data-cmd="tie" title="Ligadura de prolongamento (+)">⌒</button>
+    <span class="sep"></span>
+    <button class="tool acc" data-acc="-2" title="Dobrado bemol">𝄫</button>
+    <button class="tool acc" data-acc="-1" title="Bemol">♭</button>
+    <button class="tool acc" data-acc="0" title="Bequadro">♮</button>
+    <button class="tool acc" data-acc="1" title="Sustenido">♯</button>
+    <button class="tool acc" data-acc="2" title="Dobrado sustenido">𝄪</button>
+    <span class="sep"></span>
+    <button class="tool" data-cmd="chordMode" title="Adicionar ao acorde (Shift + letra)">＋♫ <span class="lbl">Acorde</span></button>
+    <button class="tool" data-cmd="octUp" title="Oitava acima (Ctrl+↑)">8<sup>va</sup>↑</button>
+    <button class="tool" data-cmd="octDown" title="Oitava abaixo (Ctrl+↓)">8<sup>va</sup>↓</button>
+    <button class="tool" data-cmd="up" title="Meio tom acima (↑)">▲</button>
+    <button class="tool" data-cmd="down" title="Meio tom abaixo (↓)">▼</button>
+    <span class="sep"></span>
+    <button class="tool art" data-art="stacc" title="Staccato (Shift+S)">•̣</button>
+    <button class="tool art" data-art="acc" title="Acento (Shift+V)">&gt;</button>
+    <button class="tool art" data-art="ten" title="Tenuto (Shift+N)">–</button>
+    <button class="tool art" data-art="marc" title="Marcato (Shift+O)">^</button>
+    <button class="tool art" data-art="ferm" title="Fermata">𝄐</button>
+    <span class="sep"></span>
+    <select class="tool" id="dynSelect" title="Dinâmica">
+      <option value="">Dinâmica</option>
+      <option>ppp</option><option>pp</option><option>p</option><option>mp</option><option>mf</option><option>f</option><option>ff</option><option>fff</option><option>sfz</option><option>fp</option>
+      <option value="-">(remover)</option>
+    </select>
+    <button class="tool" data-cmd="lyrics" title="Letra (Ctrl+L)">Letra</button>
+    <button class="tool" data-cmd="chordSymbol" title="Cifra (Ctrl+K)">Cifra</button>
+    <span class="sep"></span>
+    <button class="tool" data-cmd="delete" title="Apagar (Del)">🗑</button>
+  </nav>
+
+  <main id="scoreWrap" tabindex="0">
+    <div id="score"></div>
+  </main>
+
+  <div id="piano" hidden>
+    <div class="piano-bar">
+      <button class="btn icon" data-cmd="pianoLeft" aria-label="Oitavas mais graves">◀</button>
+      <span>Teclado — toque para inserir notas</span>
+      <button class="btn icon" data-cmd="pianoRight" aria-label="Oitavas mais agudas">▶</button>
+    </div>
+    <div class="keys" id="pianoKeys"></div>
+  </div>
+
+  <footer class="status" id="status"></footer>
+  <div id="toast" role="status"></div>
+  <input type="file" id="fileInput" hidden>
+  <div id="printArea"></div>
+
+  <!-- Nova partitura -->
+  <dialog id="dlgNew">
+    <form method="dialog" class="dlg">
+      <h2>Nova partitura</h2>
+      <div class="grid2">
+        <label>Título<input name="title" value="Minha partitura"></label>
+        <label>Subtítulo<input name="subtitle"></label>
+        <label>Compositor(a)<input name="composer"></label>
+        <label>Letrista<input name="lyricist"></label>
+      </div>
+      <h3>Modelo</h3>
+      <div class="templates" id="tplList"></div>
+      <div class="grid4">
+        <label>Tonalidade<select name="key" class="keySelect"></select></label>
+        <label>Fórmula de compasso<select name="time" class="timeSelect"></select></label>
+        <label>Andamento (♩)<input name="tempo" type="number" value="100" min="20" max="400"></label>
+        <label>Compassos<input name="measures" type="number" value="16" min="1" max="999"></label>
+      </div>
+      <div class="actions">
+        <button value="cancel" class="btn">Cancelar</button>
+        <button value="ok" class="btn primary">Criar partitura</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Instrumentos -->
+  <dialog id="dlgInst">
+    <form method="dialog" class="dlg wide">
+      <h2>Instrumentos</h2>
+      <div class="inst-cols">
+        <div>
+          <h3>Disponíveis</h3>
+          <div id="instCatalog" class="inst-catalog"></div>
+        </div>
+        <div>
+          <h3>Na partitura <small>(de cima para baixo)</small></h3>
+          <div id="instCurrent" class="inst-current"></div>
+        </div>
+      </div>
+      <div class="actions">
+        <button value="cancel" class="btn">Cancelar</button>
+        <button value="ok" class="btn primary">Aplicar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Propriedades -->
+  <dialog id="dlgProps">
+    <form method="dialog" class="dlg">
+      <h2>Propriedades da partitura</h2>
+      <div class="grid2">
+        <label>Título<input name="title"></label>
+        <label>Subtítulo<input name="subtitle"></label>
+        <label>Compositor(a)<input name="composer"></label>
+        <label>Letrista<input name="lyricist"></label>
+      </div>
+      <div class="grid4">
+        <label>Tonalidade<select name="key" class="keySelect"></select></label>
+        <label>Fórmula de compasso<select name="time" class="timeSelect"></select></label>
+        <label>Andamento (♩)<input name="tempo" type="number" min="20" max="400"></label>
+      </div>
+      <p class="hint">Mudar a fórmula de compasso reorganiza as barras de compasso automaticamente.</p>
+      <div class="actions">
+        <button value="cancel" class="btn">Cancelar</button>
+        <button value="ok" class="btn primary">Aplicar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Biblioteca -->
+  <dialog id="dlgLib">
+    <form method="dialog" class="dlg">
+      <h2>Minhas partituras</h2>
+      <p class="hint">Ficam salvas automaticamente neste aparelho. Use "Salvar projeto" para guardar uma cópia em arquivo.</p>
+      <div id="libList" class="lib-list"></div>
+      <div class="actions">
+        <button value="cancel" class="btn">Fechar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Texto (letra / cifra) -->
+  <dialog id="dlgText">
+    <form method="dialog" class="dlg small" id="textForm">
+      <h2 id="textTitle">Letra</h2>
+      <input id="textInput" autocomplete="off" autocapitalize="off">
+      <p class="hint" id="textHint"></p>
+      <div class="actions">
+        <button value="cancel" class="btn">Fechar</button>
+        <button value="clear" class="btn">Remover</button>
+        <button value="next" class="btn primary">Próxima nota ▶</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Ajuda -->
+  <dialog id="dlgHelp">
+    <form method="dialog" class="dlg wide">
+      <h2>Atalhos (os mesmos do MuseScore)</h2>
+      <div class="help-cols">
+        <div>
+          <h3>Entrada de notas</h3>
+          <dl>
+            <dt>N</dt><dd>Liga/desliga a entrada de notas</dd>
+            <dt>Esc</dt><dd>Sai da entrada de notas / limpa a seleção</dd>
+            <dt>A–G</dt><dd>Insere a nota (Lá, Si, Dó, Ré, Mi, Fá, Sol)</dd>
+            <dt>Shift + A–G</dt><dd>Adiciona a nota ao acorde</dd>
+            <dt>Alt + 2…9</dt><dd>Adiciona intervalo acima (3 = terça…)</dd>
+            <dt>1…7</dt><dd>Duração: 1 semifusa · 2 fusa · 3 semicolcheia · 4 colcheia · 5 semínima · 6 mínima · 7 semibreve</dd>
+            <dt>.</dt><dd>Ponto de aumento</dd>
+            <dt>0</dt><dd>Pausa</dd>
+            <dt>+</dt><dd>Ligadura de prolongamento</dd>
+            <dt>R</dt><dd>Repete a última nota/acorde</dd>
+            <dt>↑ / ↓</dt><dd>Meio tom acima/abaixo</dd>
+            <dt>Ctrl + ↑ / ↓</dt><dd>Oitava acima/abaixo</dd>
+            <dt>← / →</dt><dd>Move o cursor / seleção</dd>
+            <dt>Backspace</dt><dd>Apaga a última nota</dd>
+          </dl>
+        </div>
+        <div>
+          <h3>Geral</h3>
+          <dl>
+            <dt>Toque/clique</dt><dd>Seleciona uma nota. No modo de notas, insere a nota onde tocou</dd>
+            <dt>Toque duplo</dt><dd>Começa a entrada de notas naquele ponto</dd>
+            <dt>Shift + clique</dt><dd>Seleciona uma faixa de compassos</dd>
+            <dt>Espaço</dt><dd>Tocar / pausar</dd>
+            <dt>Del</dt><dd>Apaga a seleção</dd>
+            <dt>Ctrl + Z / Y</dt><dd>Desfazer / refazer</dd>
+            <dt>Ctrl + C / V</dt><dd>Copiar / colar</dd>
+            <dt>Ctrl + B</dt><dd>Adiciona compasso no final</dd>
+            <dt>Ctrl + Del</dt><dd>Exclui compassos selecionados</dd>
+            <dt>Ctrl + L</dt><dd>Letra · Ctrl + K: cifra</dd>
+            <dt>Shift + S/V/N/O</dt><dd>Staccato / acento / tenuto / marcato</dd>
+            <dt>Dois dedos</dt><dd>Pinça para dar zoom</dd>
+          </dl>
+        </div>
+      </div>
+      <div class="actions"><button value="ok" class="btn primary">Entendi</button></div>
+    </form>
+  </dialog>
+
+  <script src="vendor/vexflow-4.2.5.js"></script>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
