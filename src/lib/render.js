@@ -21,6 +21,9 @@ const SVGNS = 'http://www.w3.org/2000/svg';
 const JUMPS = { 'D.C.': 'DC', 'D.C. al Fine': 'DC_AL_FINE', 'D.C. al Coda': 'DC_AL_CODA', 'D.S.': 'DS', 'D.S. al Fine': 'DS_AL_FINE', 'D.S. al Coda': 'DS_AL_CODA', Fine: 'FINE', 'To Coda': 'TO_CODA' };
 
 const vfClef = (c) => (c === 'treble8' ? 'treble' : c);
+// Letra: verso 1 em ev.lyric; versos 2+ em ev.lyrics[1..]
+export const verses = (ev) => { const out = [ev.lyric || '']; (ev.lyrics || []).forEach((x, i) => { if (i > 0) out[i] = x || ''; }); return out; };
+const verseCount = (ev) => { const v = verses(ev); let n = 0; v.forEach((x, i) => { if (x) n = i + 1; }); return n; };
 
 export function pitchFromY(clef, topY, y, fifths) {
   const pos = Math.round((y - topY) / 5); // meio espaço = 5 unidades
@@ -51,7 +54,7 @@ function measureMinWidth(score, staves, m) {
         if (ev.mr) { sw += 60; continue; }
         const base = ev.dur >= 960 ? 46 : ev.dur >= 480 ? 38 : ev.dur >= 240 ? 32 : 28;
         sw += base + (ev.dots ? 8 : 0) + (ev.notes.some((n) => n.alter) ? 10 : 0) + (ev.grace ? 18 * ev.grace.length : 0) +
-          (ev.lyric ? Math.max(0, ev.lyric.length * 7 - base) : 0) + (ev.arp ? 10 : 0);
+          Math.max(0, ...verses(ev).map((x) => x.length * 7 - base)) + (ev.arp ? 10 : 0);
       }
       w = Math.max(w, sw);
     }
@@ -116,7 +119,8 @@ export function renderScore(el, score, opts) {
 
   // --- posições verticais ---
   const anyEv = (staff, fn) => [staff.measures, ...Object.values(staff.voices || {})].some((tr) => tr.some((ms) => ms.some(fn)));
-  const hasLyrics = staves.map(({ staff }) => anyEv(staff, (e) => e.lyric));
+  const nVerses = staves.map(({ staff }) => { let n = 0; [staff.measures, ...Object.values(staff.voices || {})].forEach((tr) => tr.forEach((ms) => ms.forEach((e) => { n = Math.max(n, verseCount(e)); }))); return n; });
+  const hasLyrics = nVerses.map((n) => n > 0);
   const hasDyn = staves.map(({ staff }) => anyEv(staff, (e) => e.dyn));
   const hasHair = staves.map(({ g }) => (score.spanners || []).some((sp) => sp.g === g && ['cresc', 'dim', 'ped', '8vb'].includes(sp.type)));
   const topOf = (m) => { const p = mprops(score, m); return m === 0 || p.volta || p.reh || p.bpm || p.tempoText || p.jump || p.marker; };
@@ -128,7 +132,7 @@ export function renderScore(el, score, opts) {
     staves.forEach(({ s: si, part }, li) => {
       s.staffY[li] = y;
       const nextSamePart = si < part.staves.length - 1;
-      y += (nextSamePart ? 80 : 100) + (hasLyrics[li] ? 26 : 0) + (hasDyn[li] || hasHair[li] ? 16 : 0) + (hasLyrics[li] && (hasDyn[li] || hasHair[li]) ? 10 : 0);
+      y += (nextSamePart ? 80 : 100) + (hasLyrics[li] ? 26 + (nVerses[li] - 1) * 18 : 0) + (hasDyn[li] || hasHair[li] ? 16 : 0) + (hasLyrics[li] && (hasDyn[li] || hasHair[li]) ? 10 : 0);
     });
     y += 20;
     s.y1 = y;
@@ -172,7 +176,14 @@ export function renderScore(el, score, opts) {
   const seq = {}; // `${g}:${v}` -> [{ev, note, sys, m, t}] para ligaduras e linhas
   const sel = opts.sel;
   const isSel = (g, v, m, t) => sel && sel.g === g && (sel.v || 0) === v && sel.m === m && Math.abs(sel.t - t) < 0.01;
-  const inRange = (g, m) => opts.range && g >= opts.range.g0 && g <= opts.range.g1 && m >= opts.range.m0 && m <= opts.range.m1;
+  const inRange = (g, m, t = null) => {
+    const r = opts.range;
+    if (!r || g < r.g0 || g > r.g1 || m < r.m0 || m > r.m1) return false;
+    if (t == null) return true;
+    if (m === r.m0 && r.t0 != null && t < r.t0 - 0.01) return false;
+    if (m === r.m1 && r.t1 != null && t >= r.t1 - 0.01) return false;
+    return true;
+  };
   const voltaType = (m) => {
     const lab = mprops(score, m).volta;
     if (!lab) return null;
@@ -281,7 +292,7 @@ export function renderScore(el, score, opts) {
             } else {
               const keys = ev.notes.map((q) => `${q.step.toLowerCase()}/${q.oct}`);
               const o = { keys, duration: DUR_VF[ev.dur] + 'd'.repeat(ev.dots), clef };
-              if (dir) o.stem_direction = dir; else o.auto_stem = true;
+              if (ev.stem) o.stem_direction = ev.stem; else if (dir) o.stem_direction = dir; else o.auto_stem = true;
               n = new vf.StaveNote(o);
               ev.notes.forEach((q, idx) => {
                 const kk = q.step + q.oct;
@@ -311,7 +322,7 @@ export function renderScore(el, score, opts) {
             if (ev.harm) n.addModifier(new vf.Annotation(ev.harm).setFont('Arial', 14, 'bold').setVerticalJustification(vf.Annotation.VerticalJustify.TOP), 0);
             if (ev.text) n.addModifier(new vf.Annotation(ev.text).setFont('Times New Roman', 14, 'normal', 'italic').setVerticalJustification(vf.Annotation.VerticalJustify.TOP), 0);
             const color = VOICE_COLORS[v] || SEL;
-            if (isSel(g, v, m, t) || inRange(g, m)) {
+            if (isSel(g, v, m, t) || inRange(g, m, t)) {
               if (isSel(g, v, m, t) && sel.n != null && !ev.rest && ev.notes[sel.n]) n.setKeyStyle(sel.n, { fillStyle: color, strokeStyle: color });
               else n.setStyle({ fillStyle: color, strokeStyle: color });
             }
@@ -329,7 +340,17 @@ export function renderScore(el, score, opts) {
           try {
             const bcfg = { groups: vf.Beam.getDefaultBeamGroups(timeStrAt(m)) };
             if (multi) bcfg.maintain_stem_directions = true;
-            allBeams.push(...vf.Beam.generateBeams(notes.filter((nn, i) => !evs[i].ev.mr), bcfg));
+            if (evs.some((x) => x.ev.stem)) bcfg.maintain_stem_directions = true;
+            // quebras manuais: "start" começa uma barra nova; "none" fica sem barra
+            let seg = [];
+            const flush = () => { if (seg.length > 1) allBeams.push(...vf.Beam.generateBeams(seg, bcfg)); seg = []; };
+            evs.forEach((x, i) => {
+              if (x.ev.mr || x.ev.beam === 'none') { flush(); return; }
+              if (x.ev.beam === 'start') flush();
+              seg.push(notes[i]);
+              if (x.ev.beam === 'end') flush();
+            });
+            flush();
           } catch (e) { /* sem barras de colcheia */ }
           staffVoices.push(voice);
           items.push({ v, notes, evs });
@@ -349,12 +370,16 @@ export function renderScore(el, score, opts) {
         const bot = vstaves[li].getYForLine(4);
         const g = staves[li].g;
         items.forEach(({ v, notes, evs }) => evs.forEach(({ ev, t }, i) => {
-          if (!ev.dyn && !ev.lyric) return;
+          const vs = verses(ev);
+          if (!ev.dyn && !vs.some(Boolean)) return;
           let cx;
           try { cx = notes[i].getAbsoluteX() + notes[i].getGlyphWidth() / 2; } catch (e) { cx = startX; }
           const color = isSel(g, v, m, t) ? VOICE_COLORS[v] : '#111';
           if (ev.dyn) svgEl('text', { x: cx, y: bot + 36, 'text-anchor': 'middle', 'font-family': 'Times New Roman, serif', 'font-style': 'italic', 'font-weight': 'bold', 'font-size': 17, fill: color, stroke: 'none' }, svg).textContent = ev.dyn;
-          if (ev.lyric) svgEl('text', { x: cx, y: bot + (hasDyn[li] || hasHair[li] ? 60 : 38), 'text-anchor': 'middle', 'font-family': 'Arial, sans-serif', 'font-size': 13, fill: color, stroke: 'none' }, svg).textContent = ev.lyric;
+          vs.forEach((txt, k) => {
+            if (!txt) return;
+            svgEl('text', { x: cx, y: bot + (hasDyn[li] || hasHair[li] ? 60 : 38) + k * 18, 'text-anchor': 'middle', 'font-family': 'Arial, sans-serif', 'font-size': 13, fill: color, stroke: 'none' }, svg).textContent = txt;
+          });
         }));
       });
 

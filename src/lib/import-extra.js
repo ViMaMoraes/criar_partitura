@@ -286,8 +286,15 @@ export function fromMSCX(text) {
         const trem = kid(ch, 'Tremolo');
         if (trem) { const ts = txt(trem, 'subtype'); ev.trem = ts.includes('32') ? 3 : ts.includes('16') ? 2 : 1; }
         if (kid(ch, 'Arpeggio')) ev.arp = true;
-        const ly = kid(ch, 'Lyrics');
-        if (ly) { const syl = txt(ly, 'syllabic'); ev.lyric = txt(ly, 'text') + (syl === 'begin' || syl === 'middle' ? '-' : ''); }
+        kids(ch, 'Lyrics').forEach((ly) => {
+          const vn = +txt(ly, 'no') || 0;
+          const syl = txt(ly, 'syllabic');
+          const lt = txt(ly, 'text') + (syl === 'begin' || syl === 'middle' ? '-' : '');
+          if (vn === 0) ev.lyric = lt;
+          else if (vn < 6) { ev.lyrics = ev.lyrics || ['']; ev.lyrics[vn] = lt; }
+        });
+        const sd = txt(ch, 'StemDirection');
+        if (sd === 'up' || sd === 'down') ev.stem = sd === 'up' ? 1 : -1;
         for (const sp of kids(ch, 'Spanner')) spanner(sp, abs, g, v, m);
         for (const k of ['dyn', 'harm', 'text', 'grace']) if (pend[k]) { ev[k] = pend[k]; delete pend[k]; }
         evs.push(ev); t += evLen(ev);

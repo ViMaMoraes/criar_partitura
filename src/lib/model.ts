@@ -111,6 +111,30 @@ export function spell(midi: number, fifths: number, preferSharp = fifths >= 0): 
   return cands[0];
 }
 
+/** Outras grafias da mesma nota (ex.: Fá♯ = Sol♭ = Mi𝄪), na ordem para a tecla J. */
+export function enharmonics(p: Pitch): Pitch[] {
+  const midi = pitchMidi(p);
+  const out: Pitch[] = [];
+  for (let d = diatonic(p) - 2; d <= diatonic(p) + 2; d++) {
+    const step = stepAt(((d % 7) + 7) % 7), oct = Math.floor(d / 7);
+    const alter = midi - ((oct + 1) * 12 + SEMI[STEPS.indexOf(step)]);
+    if (alter >= -2 && alter <= 2) out.push({ step, oct, alter });
+  }
+  return out;
+}
+/** Quantas quintas a armadura muda ao transpor "semis" semitons. */
+export function fifthsOf(semis: number): number {
+  let f = (((semis * 7) % 12) + 12) % 12;
+  if (f > 6) f -= 12;
+  return f;
+}
+/** Armadura "normal" (entre -6 e 7 sustenidos/bemóis, preferindo menos acidentes). */
+export function normFifths(f: number): number {
+  while (f > 6) f -= 12;
+  while (f < -6) f += 12;
+  return f;
+}
+
 export function pitchName(p: Pitch): string {
   const acc = p.alter === 1 ? '♯' : p.alter === -1 ? '♭' : p.alter === 2 ? '𝄪' : p.alter === -2 ? '𝄫' : '';
   return `${STEP_PT[p.step]}${acc}${p.oct}`;
@@ -544,11 +568,37 @@ export function fitMeasure(score: Pick<Score, 'timeNum' | 'timeDen'> & Partial<S
   return normalizeMeasure(score, out, extra);
 }
 
-export function transposeEvent(ev: NoteEvent, semis: number, fifths: number): void {
-  for (const n of ev.notes) Object.assign(n, spell(pitchMidi(n) + semis, fifths, semis > 0));
+// Transpõe mantendo o intervalo entre as letras (como o MuseScore): Lá♭ + 2ª maior = Si♭.
+// steps = quantas letras andar; sem steps, escolhe a grafia pela armadura.
+export function transposeEvent(ev: NoteEvent, semis: number, fifths: number, steps: number | null = null): void {
+  const move = (n: Pitch) => {
+    const midi = pitchMidi(n) + semis;
+    if (steps != null) {
+      const d = diatonic(n) + steps;
+      const step = stepAt(((d % 7) + 7) % 7), oct = Math.floor(d / 7);
+      const alter = midi - ((oct + 1) * 12 + SEMI[STEPS.indexOf(step)]);
+      if (alter >= -2 && alter <= 2) return Object.assign(n, { step, oct, alter });
+    }
+    return Object.assign(n, spell(midi, fifths, semis > 0));
+  };
+  ev.notes.forEach(move);
   sortNotes(ev.notes);
-  for (const gr of ev.grace || []) for (const n of gr.notes) Object.assign(n, spell(pitchMidi(n) + semis, fifths, semis > 0));
+  for (const gr of ev.grace || []) gr.notes.forEach(move);
 }
+/** Quantas letras um intervalo de "semis" semitons anda (dado o deslocamento de letras dentro da oitava). */
+export function stepsFor(semis: number, letterShift: number): number {
+  let best = letterShift, bestD = Infinity;
+  for (let j = -3; j <= 3; j++) {
+    const k = letterShift + 7 * j;
+    const d = Math.abs((k * 12) / 7 - semis);
+    if (d < bestD) { bestD = d; best = k; }
+  }
+  return best;
+}
+const INTERVAL_LETTERS = [0, 1, 1, 2, 2, 3, 3, 4, 5, 5, 6, 6];
+export const intervalSteps = (semis: number) => stepsFor(semis, INTERVAL_LETTERS[((semis % 12) + 12) % 12]);
+/** Letra da tônica (maior) de uma armadura, como índice em CDEFGAB. */
+export const tonicLetter = (fifths: number) => STEPS.indexOf('FCGDAEB'[(((fifths + 1) % 7) + 7) % 7]);
 
 // Atualiza partituras salvas em versões antigas
 export function upgrade(score: Score): Score {

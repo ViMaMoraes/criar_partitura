@@ -292,13 +292,49 @@ function addInterval(n) {
 
 function target() { return S.mode === 'input' ? S.last : S.sel; }
 
+// ---------- faixa de seleção (compassos inteiros ou trecho de notas) ----------
+// S.range = { g0, g1, m0, m1, t0?, t1? }: t0 = início no 1º compasso; t1 = fim (exclusivo) no último.
+function inRangeT(m, t) {
+  const r = S.range;
+  if (!r || m < r.m0 || m > r.m1) return false;
+  if (m === r.m0 && r.t0 != null && t < r.t0 - 0.01) return false;
+  if (m === r.m1 && r.t1 != null && t >= r.t1 - 0.01) return false;
+  return true;
+}
+const isFullMeasure = (m) => !S.range || ((m !== S.range.m0 || !S.range.t0) && (m !== S.range.m1 || S.range.t1 == null));
+// Faixa entre duas posições {g, m, t, len}
+function setRangeBetween(a, b) {
+  const ka = a.m * 1e6 + a.t, kb = b.m * 1e6 + b.t;
+  const [s, e] = ka <= kb ? [a, b] : [b, a];
+  const endT = e.t + (e.len || 0);
+  const r = { g0: Math.min(a.g, b.g), g1: Math.max(a.g, b.g), m0: s.m, m1: e.m };
+  if (s.t > 0.01) r.t0 = s.t;
+  if (endT < mlenAt(e.m) - 0.01) r.t1 = endT;
+  S.range = r;
+  S.rangeAnchor = { g: a.g, m: a.m, t: a.t, len: a.len || 0 };
+  S.rangeEnd = { g: b.g, m: b.m, t: b.t, len: b.len || 0 };
+}
+function lenAt(pos) { const x = M.eventAt(trk(pos.g, pos.v || 0).measures[pos.m], pos.t); return x ? x.len : 0; }
+// Shift + → / ←: estende a faixa nota a nota
+function extendRange(dir) {
+  // com uma faixa ativa, continua dela; senão começa da nota selecionada
+  const active = S.range && S.rangeAnchor && S.rangeEnd;
+  const base = active ? S.rangeEnd : S.sel ? { ...S.sel, len: lenAt(S.sel) } : null;
+  if (!base) return;
+  const anchor = active ? S.rangeAnchor : { ...S.sel, len: lenAt(S.sel) };
+  const np = movePos({ g: base.g, v: 0, m: base.m, t: base.t }, dir);
+  setRangeBetween(anchor, { ...np, len: lenAt(np) });
+  S.sel = null;
+  scheduleRender();
+}
+
 // Todas as notas/pausas afetadas: a faixa selecionada ou o alvo atual.
 function targets(notesOnly = true) {
   if (S.range && S.mode === 'normal') {
     const out = [];
     for (let g = S.range.g0; g <= S.range.g1; g++) for (const v of [0, 1, 2, 3]) {
       const tr = trk(g, v).measures;
-      for (let m = S.range.m0; m <= S.range.m1; m++) M.eventsWithTicks(tr[m]).forEach((x) => { if (!notesOnly || !x.ev.rest) out.push({ g, v, m, t: x.t, n: null }); });
+      for (let m = S.range.m0; m <= S.range.m1; m++) M.eventsWithTicks(tr[m]).forEach((x) => { if (inRangeT(m, x.t) && (!notesOnly || !x.ev.rest)) out.push({ g, v, m, t: x.t, n: null }); });
     }
     return out;
   }
@@ -661,8 +697,18 @@ function deleteSel() {
       for (let g = r.g0; g <= r.g1; g++) {
         const st = staffOf(g);
         for (let m = r.m0; m <= r.m1; m++) {
-          st.measures[m] = [M.measureRestAt(S.score, m)];
-          if (st.voices) for (const v in st.voices) st.voices[v][m] = [];
+          if (isFullMeasure(m)) {
+            st.measures[m] = [M.measureRestAt(S.score, m)];
+            if (st.voices) for (const v in st.voices) st.voices[v][m] = [];
+            continue;
+          }
+          const a = m === r.m0 && r.t0 != null ? r.t0 : 0;
+          const b = m === r.m1 && r.t1 != null ? r.t1 : mlenAt(m);
+          const tracks = [[0, st.measures]].concat(Object.entries(st.voices || {}).map(([v, tr]) => [+v, tr]));
+          for (const [v, tr] of tracks) {
+            if (!tr[m] || !tr[m].length) continue;
+            M.replaceRange(S.score, tr[m], a, b - a, M.restsOf(Math.round(b - a)), !!v);
+          }
         }
       }
     });
@@ -702,6 +748,24 @@ function selRangeMeasures() {
 }
 
 function copy() {
+  if (S.range && (S.range.t0 != null || S.range.t1 != null)) {
+    // trecho de notas: guarda a sequência de cada pauta (voz 1)
+    const r = S.range;
+    const data = [];
+    for (let g = r.g0; g <= r.g1; g++) {
+      const seq = [];
+      for (let m = r.m0; m <= r.m1; m++) M.eventsWithTicks(trk(g, 0).measures[m]).forEach((x) => {
+        if (!inRangeT(m, x.t)) return;
+        const e = JSON.parse(JSON.stringify(x.ev));
+        if (e.mr) { seq.push(...M.restsOf(e.dur)); return; }
+        delete e.tup;
+        seq.push(e);
+      });
+      data.push(seq);
+    }
+    S.clip = { kind: 'events', data };
+    return toast(`Copiado: ${data[0].length} nota(s)/pausa(s)`);
+  }
   if (S.range) {
     const r = S.range;
     const data = [];
@@ -724,6 +788,24 @@ function paste() {
   if (!S.clip) return toast('Nada para colar');
   const pos = S.mode === 'input' ? S.cur : S.sel || (S.range ? { g: S.range.g0, v: 0, m: S.range.m0, t: 0 } : null);
   if (!pos) return toast('Selecione onde colar');
+  if (S.clip.kind === 'events') {
+    edit(() => {
+      const ng = staves().length;
+      let endPos = null;
+      S.clip.data.forEach((seq, k) => {
+        const g = pos.g + k;
+        if (g >= ng) return;
+        let p = { m: pos.m, t: pos.t };
+        for (const e of seq) {
+          p = M.writeAt(S.score, trk(g, k === 0 ? pos.v || 0 : 0, true), p.m, p.t, JSON.parse(JSON.stringify(e)));
+          if (p.t >= mlenAt(p.m) - 0.01) p = { m: p.m + 1, t: 0 };
+        }
+        if (k === 0) endPos = p;
+      });
+      if (S.mode === 'input' && endPos) { S.cur = normalizeCursor(endPos); S.last = null; }
+    });
+    return;
+  }
   if (S.clip.kind === 'measures') {
     if (S.clip.timeNum !== S.score.timeNum || S.clip.timeDen !== S.score.timeDen) return toast('A fórmula de compasso é diferente');
     edit(() => {
@@ -755,23 +837,96 @@ function paste() {
   }
 }
 
-function transpose(semis) {
+function transpose(semis, newKey = null, steps = null) {
   const r = S.range;
   edit(() => {
+    if (newKey != null && !r) {
+      // armaduras: a principal e as mudanças no meio da peça andam juntas
+      const delta = newKey - S.score.keyFifths;
+      S.score.keyFifths = newKey;
+      (S.score.mp || []).forEach((p) => { if (p && p.key != null) p.key = M.normFifths(p.key + delta); });
+    }
     staves().forEach(({ staff }, g) => {
       if (r && (g < r.g0 || g > r.g1)) return;
       [staff.measures, ...Object.values(staff.voices || {})].forEach((tr) => tr.forEach((meas, m) => {
         if (r && (m < r.m0 || m > r.m1)) return;
-        meas.forEach((ev) => { if (!ev.rest) M.transposeEvent(ev, semis, kf(g, m)); });
+        M.eventsWithTicks(meas).forEach(({ ev, t }) => { if (!ev.rest && (!r || inRangeT(m, t))) M.transposeEvent(ev, semis, kf(g, m), steps); });
       }));
     });
   });
   toast(r ? 'Seleção transposta' : 'Partitura transposta');
 }
 
+// Janela "Transpor" (como no MuseScore): para um tom ou por intervalo
+const INTERVALS = [[1, '2ª menor'], [2, '2ª maior'], [3, '3ª menor'], [4, '3ª maior'], [5, '4ª justa'], [6, 'Trítono'], [7, '5ª justa'], [8, '6ª menor'], [9, '6ª maior'], [10, '7ª menor'], [11, '7ª maior'], [12, 'Oitava']];
+function openTranspose() {
+  const f = $('#dlgTranspose form');
+  if (!f.interval.options.length) f.interval.innerHTML = INTERVALS.map(([v, n]) => `<option value="${v}">${n}</option>`).join('');
+  f.key.value = String(S.score.keyFifths);
+  $('#trScope').textContent = S.range ? `Vale para a seleção (compassos ${S.range.m0 + 1}–${S.range.m1 + 1}).` : 'Vale para a partitura inteira (selecione compassos antes para transpor só um trecho).';
+  $('#dlgTranspose').showModal();
+}
+function applyTransposeDialog() {
+  const f = $('#dlgTranspose form');
+  const tonic = (fifths) => (((fifths * 7) % 12) + 12) % 12;
+  let semis, newKey = null;
+  if (f.mode.value === 'key') {
+    const from = S.range ? M.keyAt(S.score, S.range.m0) : S.score.keyFifths;
+    const to = +f.key.value;
+    let d = (tonic(to) - tonic(from) + 12) % 12;
+    if (f.dir.value === 'down') d = d ? d - 12 : 0;
+    else if (f.dir.value === 'near' && d > 6) d -= 12;
+    semis = d;
+    newKey = to;
+    var steps = M.stepsFor(semis, ((M.tonicLetter(to) - M.tonicLetter(from)) % 7 + 7) % 7);
+  } else {
+    semis = +f.interval.value * (f.dir.value === 'down' ? -1 : 1);
+    newKey = M.normFifths(S.score.keyFifths + M.fifthsOf(semis));
+    var steps = M.intervalSteps(semis);
+  }
+  if (!f.keys.checked) newKey = null;
+  transpose(semis, newKey, steps);
+}
+
+// X: inverte a haste · J: troca a grafia (enarmonia)
+const STAFF_MID = { treble: 34, treble8: 34, bass: 22, alto: 28, tenor: 26, percussion: 34 };
+function flipStem() {
+  const list = targets();
+  if (!list.length) return toast('Selecione uma nota');
+  edit(() => {
+    for (const p of list) {
+      const e = getEv(p);
+      if (e.stem) e.stem = -e.stem;
+      else {
+        const top = Math.max(...e.notes.map(M.diatonic)), bottom = Math.min(...e.notes.map(M.diatonic));
+        const mid = STAFF_MID[M.clefAt(staffOf(p.g), p.m)] ?? 34;
+        e.stem = top - mid > mid - bottom ? 1 : -1; // automático seria para baixo → força para cima (e vice-versa)
+      }
+    }
+  });
+}
+function respell() {
+  const list = targets();
+  if (!list.length) return toast('Selecione uma nota');
+  edit(() => {
+    for (const p of list) {
+      const e = getEv(p);
+      const notes = p.n != null && e.notes[p.n] ? [e.notes[p.n]] : e.notes;
+      for (const n of notes) {
+        const alts = M.enharmonics(n);
+        const i = alts.findIndex((a) => a.step === n.step && a.oct === n.oct && a.alter === n.alter);
+        Object.assign(n, alts[(i + 1) % alts.length]);
+      }
+      M.sortNotes(e.notes);
+    }
+  });
+  const ev = getEv(target());
+  if (ev && !ev.rest) toast(ev.notes.map(M.pitchName).join(' + '));
+}
+
 // ---------- textos: letra, cifra, texto de expressão, dedilhado, ensaio, andamento ----------
 const TEXT_KINDS = {
-  lyric: { title: 'Letra', hint: 'Espaço ou Enter = próxima nota. Use hífen no fim da sílaba (ex.: "can-").', key: 'lyric', next: true },
+  lyric: { title: 'Letra', hint: 'Espaço ou Enter = próxima nota · ↓ / ↑ = verso de baixo / de cima. Use hífen no fim da sílaba (ex.: "can-").', key: 'lyric', next: true },
   harm: { title: 'Cifra (ex.: C, Am7, G/B)', hint: 'Enter = próxima nota.', key: 'harm', next: true },
   text: { title: 'Texto de expressão (ex.: dolce, pizz., arco)', hint: 'Aparece acima da pauta.', key: 'text' },
   fing: { title: 'Dedilhado (ex.: 1, 2, 3)', hint: 'Enter = próxima nota.', key: 'fing', next: true },
@@ -780,6 +935,20 @@ const TEXT_KINDS = {
   bpm: { title: 'Metrônomo: semínimas por minuto (ex.: 120)', hint: 'Muda o andamento a partir deste compasso.', mprop: 'bpm', number: true },
 };
 let textKind = 'lyric';
+let textVerse = 0;
+const getLyric = (e, k) => (k === 0 ? e.lyric || '' : (e.lyrics && e.lyrics[k]) || '');
+function setLyric(e, k, val) {
+  if (k === 0) { if (val) e.lyric = val; else delete e.lyric; return; }
+  e.lyrics = e.lyrics || [];
+  e.lyrics[k] = val || '';
+  while (e.lyrics.length && !e.lyrics[e.lyrics.length - 1]) e.lyrics.pop();
+  if (!e.lyrics.length) delete e.lyrics;
+}
+function setVerse(k) {
+  textVerse = Math.max(0, Math.min(5, k));
+  $('#verseLabel').textContent = `Verso ${textVerse + 1}`;
+  $('#textInput').value = currentText();
+}
 let textMeasure = 0;
 function openText(kind) {
   const k = TEXT_KINDS[kind];
@@ -794,8 +963,11 @@ function openText(kind) {
     if (!getEv(tgt)) return toast('Selecione uma nota primeiro');
     if (S.mode === 'input') { S.sel = { ...tgt }; setMode('normal'); }
     S.range = null;
-    $('#textInput').value = getEv(S.sel)[k.key] || '';
+    if (kind === 'lyric') textVerse = 0;
+    $('#textInput').value = kind === 'lyric' ? getLyric(getEv(S.sel), textVerse) : getEv(S.sel)[k.key] || '';
   }
+  $('#verseBox').hidden = kind !== 'lyric';
+  if (kind === 'lyric') $('#verseLabel').textContent = `Verso ${textVerse + 1}`;
   $('#textTitle').textContent = k.title;
   $('#textHint').textContent = k.hint;
   $('[value="next"]', $('#textForm')).textContent = k.next ? 'Próxima nota ▶' : 'OK';
@@ -812,6 +984,7 @@ function nextRehearsal() {
 function currentText() {
   const k = TEXT_KINDS[textKind];
   if (k.mprop) return String(M.mprops(S.score, textMeasure)[k.mprop] ?? '');
+  if (textKind === 'lyric') return getLyric(getEv(S.sel) || {}, textVerse);
   return (getEv(S.sel) || {})[k.key] || '';
 }
 function applyText(val) {
@@ -821,7 +994,12 @@ function applyText(val) {
     edit(() => M.setMprop(S.score, textMeasure, k.mprop, v));
     return;
   }
-  edit(() => { const e = getEv(S.sel); if (!e) return false; if (val) e[k.key] = val; else delete e[k.key]; });
+  edit(() => {
+    const e = getEv(S.sel);
+    if (!e) return false;
+    if (textKind === 'lyric') return setLyric(e, textVerse, val);
+    if (val) e[k.key] = val; else delete e[k.key];
+  });
 }
 function nextTextTarget() {
   if (!TEXT_KINDS[textKind].next) return false;
@@ -1067,6 +1245,8 @@ const PALETTES = [
   { name: 'Barras de compasso', items: [['bar:double', '‖', 'Barra dupla'], ['bar:final', '𝄂', 'Barra final'], ['brk', '↵', 'Quebra de linha antes do compasso']] },
   { name: 'Claves', items: [['clef:treble', '𝄞', 'Clave de Sol'], ['clef:bass', '𝄢', 'Clave de Fá'], ['clef:alto', '𝄡³', 'Clave de Dó (3ª linha)'], ['clef:tenor', '𝄡⁴', 'Clave de Dó (4ª linha)'], ['clef:treble8', '𝄞₈', 'Clave de Sol 8vb'], ['clef:percussion', '𝄥', 'Percussão']] },
   { name: 'Armaduras e andamento', items: [['key', '♯♭', 'Mudança de tonalidade…'], ['txt:tempoText', 'Allegro', 'Texto de andamento…'], ['txt:bpm', '♩=', 'Metrônomo…']] },
+  { name: 'Barras de colcheia', items: [['beam:start', '♫|', 'Começar barra nesta nota'], ['beam:end', '|♫', 'Terminar barra nesta nota'], ['beam:none', '♪ ♪', 'Sem barra (colcheias separadas)'], ['beam:auto', 'Auto', 'Barras automáticas']] },
+  { name: 'Haste e grafia', items: [['stem', '↕', 'Inverter haste (X)'], ['respell', '♯⇄♭', 'Trocar grafia / enarmonia (J)'], ['transpose', 'Transp.', 'Transpor… (para um tom ou intervalo)']] },
   { name: 'Texto', items: [['txt:text', 'Texto', 'Texto de expressão (Ctrl+T)'], ['txt:reh', '[A]', 'Marca de ensaio (Ctrl+M)'], ['txt:lyric', 'Letra', 'Letra (Ctrl+L)'], ['txt:harm', 'C7', 'Cifra (Ctrl+K)'], ['txt:fing', '1 2', 'Dedilhado']] },
 ];
 function buildPalettes() {
@@ -1132,6 +1312,10 @@ function runPalette(id) {
     case 'clef': return setClefChange(arg);
     case 'key': return openKeyChange();
     case 'txt': return openText(arg);
+    case 'beam': return setEvProp('beam', arg === 'auto' ? null : arg);
+    case 'stem': return flipStem();
+    case 'respell': return respell();
+    case 'transpose': return openTranspose();
     default: return null;
   }
 }
@@ -1183,7 +1367,8 @@ const CMD = {
   },
   copy, paste,
   selectAll: () => { S.range = { g0: 0, g1: staves().length - 1, m0: 0, m1: nMeasures() - 1 }; S.sel = { g: 0, v: 0, m: 0, t: 0, n: null }; setMode('normal'); },
-  transposeUp: () => transpose(1), transposeDown: () => transpose(-1),
+  transposeUp: () => transpose(1), transposeDown: () => transpose(-1), transposeDlg: openTranspose,
+  rangeMode: () => { S.rangeMode = !S.rangeMode; updateUI(); toast(S.rangeMode ? 'Faixa: toque na primeira nota e depois na última' : 'Faixa desligada'); },
 };
 function runCmd(name) { closeMenus(); if (CMD[name]) CMD[name](); }
 
@@ -1233,6 +1418,7 @@ function updateUI() {
   $('[data-cmd="dot"]').classList.toggle('on', !!S.dots);
   $('[data-cmd="toggleInput"]').classList.toggle('on', S.mode === 'input');
   $('[data-cmd="chordMode"]').classList.toggle('on', S.chord);
+  $('[data-cmd="rangeMode"]').classList.toggle('on', !!S.rangeMode);
   $('[data-cmd="togglePalettes"]').classList.toggle('on', !$('#palettePanel').hidden);
   $$('[data-acc]').forEach((b) => b.classList.toggle('on', S.alter != null && +b.dataset.acc === S.alter));
   const ev = getEv(target());
@@ -1398,13 +1584,14 @@ function onScoreClick(e) {
     return;
   }
   // modo seleção
-  if (e.shiftKey && (S.sel || S.range)) {
-    const a = S.sel || { g: S.range.g0, m: S.range.m0 };
-    S.range = { g0: Math.min(a.g, g), g1: Math.max(a.g, g), m0: Math.min(a.m, m), m1: Math.max(a.m, m) };
+  if ((e.shiftKey || S.rangeMode) && (S.sel || S.range)) {
+    const a = S.sel ? { ...S.sel, len: lenAt(S.sel) } : S.rangeAnchor || { g: S.range.g0, m: S.range.m0, t: 0, len: 0 };
+    setRangeBetween(a, { g, m, t, len: hit.ev.len });
+    S.sel = null;
     scheduleRender();
     return;
   }
-  S.range = null;
+  S.range = null; S.rangeAnchor = null; S.rangeEnd = null;
   let n = null;
   const ev = hit.ev.ev;
   if (!ev.rest && hit.ev.ys.length > 1) {
@@ -1481,6 +1668,9 @@ function onKey(e) {
     return done();
   }
   if (e.shiftKey && (k === 'ArrowRight' || k === 'ArrowLeft') && S.selSpanner) { extendSpanner(k === 'ArrowRight' ? 1 : -1); return done(); }
+  if (e.shiftKey && (k === 'ArrowRight' || k === 'ArrowLeft') && S.mode === 'normal' && (S.sel || S.range)) { extendRange(k === 'ArrowRight' ? 1 : -1); return done(); }
+  if ((k === 'x' || k === 'X') && !e.shiftKey && (S.sel || S.range || S.last)) { flipStem(); return done(); }
+  if ((k === 'j' || k === 'J') && !e.shiftKey && (S.sel || S.range || S.last)) { respell(); return done(); }
   if (k === 'n' || k === 'N') {
     if (e.shiftKey && S.mode !== 'input') { toggleArt('ten'); return done(); }
     if (!e.shiftKey) { CMD.toggleInput(); return done(); }
@@ -1643,7 +1833,16 @@ function bind() {
     if ($('#dlgText').returnValue === 'done') return;
     if ((S.sel || TEXT_KINDS[textKind].mprop) && val !== currentText()) applyText(val);
   });
+  $('#verseUp').addEventListener('click', () => { applyText($('#textInput').value.trim()); setVerse(textVerse - 1); $('#textInput').focus(); });
+  $('#verseDown').addEventListener('click', () => { applyText($('#textInput').value.trim()); setVerse(textVerse + 1); $('#textInput').focus(); });
+  $('#dlgTranspose').addEventListener('close', () => { if ($('#dlgTranspose').returnValue === 'ok') applyTransposeDialog(); });
   $('#textInput').addEventListener('keydown', (e) => {
+    if (textKind === 'lyric' && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+      e.preventDefault();
+      applyText($('#textInput').value.trim());
+      setVerse(textVerse + (e.key === 'ArrowDown' ? 1 : -1));
+      return;
+    }
     if (e.key === ' ' && textKind === 'lyric' && !e.shiftKey) {
       // espaço = próxima nota (como no MuseScore)
       e.preventDefault();

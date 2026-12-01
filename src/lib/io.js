@@ -173,6 +173,7 @@ export function toMusicXML(score) {
                 if (start) n += '<tie type="start"/>';
                 n += `<voice>${voice}</voice><type>${DUR_XML[ev.dur]}</type>${'<dot/>'.repeat(ev.dots)}`;
                 if (ev.tup) n += `<time-modification><actual-notes>${ev.tup.n}</actual-notes><normal-notes>${ev.tup.of}</normal-notes></time-modification>`;
+                if (ev.stem) n += `<stem>${ev.stem > 0 ? 'up' : 'down'}</stem>`;
                 n += `<staff>${si + 1}</staff>`;
                 const no = [];
                 if (stop) no.push('<tied type="stop"/>');
@@ -190,9 +191,12 @@ export function toMusicXML(score) {
                 }
                 if (ev.arp) no.push('<arpeggiate/>');
                 if (no.length) n += `<notations>${no.join('')}</notations>`;
-                if (k === 0 && ev.lyric) {
-                  const hy = ev.lyric.endsWith('-');
-                  n += `<lyric number="1"><syllabic>${hy ? 'begin' : 'single'}</syllabic><text>${esc(hy ? ev.lyric.slice(0, -1) : ev.lyric)}</text></lyric>`;
+                if (k === 0) {
+                  [ev.lyric || '', ...(ev.lyrics || []).slice(1)].forEach((ly, vn) => {
+                    if (!ly) return;
+                    const hy = ly.endsWith('-');
+                    n += `<lyric number="${vn + 1}"><syllabic>${hy ? 'begin' : 'single'}</syllabic><text>${esc(hy ? ly.slice(0, -1) : ly)}</text></lyric>`;
+                  });
                 }
                 L.push(n + '</note>');
               });
@@ -468,8 +472,15 @@ export async function fromMusicXML(text) {
             if (ch.querySelector('fermata')) arts.push('ferm');
             if (ch.querySelector('arpeggiate')) ev.arp = true;
             if (arts.length) ev.art = arts;
-            const ly = ch.querySelector('lyric');
-            if (ly) { const syl = q(ly, 'syllabic'); ev.lyric = q(ly, 'text') + (syl === 'begin' || syl === 'middle' ? '-' : ''); }
+            ch.querySelectorAll('lyric').forEach((ly, i) => {
+              const vn = Math.max(0, (+(ly.getAttribute('number') || i + 1) || 1) - 1);
+              const syl = q(ly, 'syllabic');
+              const txt = q(ly, 'text') + (syl === 'begin' || syl === 'middle' ? '-' : '');
+              if (vn === 0) ev.lyric = txt;
+              else if (vn < 6) { ev.lyrics = ev.lyrics || ['']; ev.lyrics[vn] = txt; }
+            });
+            const stemEl = q(ch, 'stem');
+            if (stemEl === 'up' || stemEl === 'down') ev.stem = stemEl === 'up' ? 1 : -1;
             ch.querySelectorAll('notations slur').forEach((s) => {
               const num = 's' + (s.getAttribute('number') || '1');
               if (s.getAttribute('type') === 'start') open[num + ':' + st] = { type: 'slur', g: gBase + st - 1, v, a: { m: mi, t: filledAt(list) } };

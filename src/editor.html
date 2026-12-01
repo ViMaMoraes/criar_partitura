@@ -33,6 +33,7 @@
         <button data-cmd="paste">Colar <small>Ctrl+V</small></button>
         <button data-cmd="selectAll">Selecionar tudo <small>Ctrl+A</small></button>
         <hr>
+        <button data-cmd="transposeDlg">Transpor… <small>tom ou intervalo</small></button>
         <button data-cmd="transposeUp">Transpor seleção/partitura +1 semitom</button>
         <button data-cmd="transposeDown">Transpor seleção/partitura −1 semitom</button>
       </div>
@@ -68,6 +69,7 @@
     <span class="sep"></span>
     <div class="group" id="voiceButtons" aria-label="Vozes"></div>
     <span class="sep"></span>
+    <button class="tool" data-cmd="rangeMode" title="Selecionar trecho: toque na primeira e na última nota (Shift + toque)">⇤⇥ <span class="lbl">Faixa</span></button>
     <button class="tool" data-cmd="chordMode" title="Adicionar ao acorde (Shift + letra)">＋♫ <span class="lbl">Acorde</span></button>
     <button class="tool" data-cmd="octUp" title="Oitava acima (Ctrl+↑)">8<sup>va</sup>↑</button>
     <button class="tool" data-cmd="octDown" title="Oitava abaixo (Ctrl+↓)">8<sup>va</sup>↓</button>
@@ -145,6 +147,11 @@
   <dialog id="dlgText">
     <form method="dialog" class="dlg small" id="textForm">
       <h2 id="textTitle">Letra</h2>
+      <div id="verseBox" class="verse-box" hidden>
+        <button type="button" class="btn" id="verseUp" aria-label="Verso de cima">▲</button>
+        <b id="verseLabel">Verso 1</b>
+        <button type="button" class="btn" id="verseDown" aria-label="Verso de baixo">▼</button>
+      </div>
       <input id="textInput" autocomplete="off" autocapitalize="off">
       <p class="hint" id="textHint"></p>
       <div class="actions">
@@ -168,6 +175,26 @@
       <div class="actions">
         <button value="cancel" class="btn">Cancelar</button>
         <button value="ok" class="btn primary">Imprimir</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Transpor -->
+  <dialog id="dlgTranspose">
+    <form method="dialog" class="dlg small">
+      <h2>Transpor</h2>
+      <p class="hint" id="trScope"></p>
+      <label class="radio"><input type="radio" name="mode" value="key" checked> Para o tom</label>
+      <select name="key" class="keySelect" aria-label="Tom de destino"></select>
+      <label class="radio"><input type="radio" name="mode" value="interval"> Por intervalo</label>
+      <select name="interval" aria-label="Intervalo"></select>
+      <label>Direção
+        <select name="dir"><option value="near">Mais próximo</option><option value="up">Para cima</option><option value="down">Para baixo</option></select>
+      </label>
+      <label class="radio"><input type="checkbox" name="keys" checked> Mudar também a armadura</label>
+      <div class="actions">
+        <button value="cancel" class="btn">Cancelar</button>
+        <button value="ok" class="btn primary">Transpor</button>
       </div>
     </form>
   </dialog>
