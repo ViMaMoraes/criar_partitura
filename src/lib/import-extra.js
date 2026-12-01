@@ -198,15 +198,32 @@ export function fromMSCX(text) {
       const abs = mStart + t;
       if (n === 'location') { const f = frac(txt(ch, 'fractions')); if (f > 0) addRests(f * 1920); continue; }
       if (n === 'Dynamic') { const d = txt(ch, 'subtype'); if (DYN_LIST.includes(d)) pend.dyn = d; }
+      else if (n === 'FretDiagram') pend.fret = true;
       else if (n === 'Harmony') {
         const r = +txt(ch, 'root');
-        if (txt(ch, 'root')) { const p = fromTpc(r, 60); pend.harm = p.step + (p.alter === 1 ? '#' : p.alter === -1 ? 'b' : '') + txt(ch, 'name'); }
+        if (txt(ch, 'root')) {
+          const p = fromTpc(r, 60);
+          const name = p.step + (p.alter === 1 ? '#' : p.alter === -1 ? 'b' : '') + txt(ch, 'name');
+          if (pend.fret) { pend.diagram = name; delete pend.fret; } else pend.harm = name;
+        }
       } else if (n === 'Fermata') pend.ferm = true;
+      else if (n === 'Breath') {
+        const last = evs[evs.length - 1];
+        if (last && !last.rest) last.breath = /caesura/i.test(txt(ch, 'symbol') + txt(ch, 'subtype')) ? 'caesura' : 'comma';
+      } else if (n === 'FiguredBass') {
+        const tx = kid(ch, 'text') ? plain(kid(ch, 'text').innerHTML || '') : kids(ch, 'FiguredBassItem').map((it) => (txt(it, 'prefix') === '1' ? 'b' : txt(it, 'prefix') === '3' ? '#' : '') + txt(it, 'digit')).join(' ');
+        if (tx) pend.fig = tx.replace(/\n/g, ' ');
+      } else if (n === 'InstrumentChange') {
+        const ins = kid(ch, 'Instrument');
+        const id = ins && MS_INST[ins.getAttribute('id') || ''];
+        if (id) pend.instCh = id;
+      }
       else if (n === 'StaffText' || n === 'SystemText' || n === 'ExpressionText') {
         const raw = kid(ch, 'text') ? kid(ch, 'text').innerHTML || '' : '';
         const s = plain(raw);
         if (!s) continue;
         if (first && (/<b>/.test(raw) || TEMPO_RE.test(s)) && TEMPO_RE.test(s)) setMprop(score, m, 'tempoText', s);
+        else if (INSTRUMENTS.some((i) => i.name === s)) pend.instCh = INSTRUMENTS.find((i) => i.name === s).id;
         else pend.text = s;
       } else if (n === 'Tempo') {
         const bpm = Math.round(+txt(ch, 'tempo') * 60);
@@ -296,7 +313,8 @@ export function fromMSCX(text) {
         const sd = txt(ch, 'StemDirection');
         if (sd === 'up' || sd === 'down') ev.stem = sd === 'up' ? 1 : -1;
         for (const sp of kids(ch, 'Spanner')) spanner(sp, abs, g, v, m);
-        for (const k of ['dyn', 'harm', 'text', 'grace']) if (pend[k]) { ev[k] = pend[k]; delete pend[k]; }
+        for (const nEl of kids(ch, 'Note')) for (const sp of kids(nEl, 'Spanner')) if (sp.getAttribute('type') === 'Glissando') spanner(sp, abs, g, v, m);
+        for (const k of ['dyn', 'harm', 'text', 'grace', 'fig', 'instCh', 'diagram']) if (pend[k]) { ev[k] = pend[k]; delete pend[k]; }
         evs.push(ev); t += evLen(ev);
       }
     }
@@ -305,7 +323,7 @@ export function fromMSCX(text) {
 
   function spanner(el, abs, g, v, m) {
     const type = el.getAttribute('type');
-    const map = { Slur: 'slur', HairPin: 'hairpin', Ottava: 'ottava', Pedal: 'ped', Volta: 'volta' };
+    const map = { Slur: 'slur', HairPin: 'hairpin', Ottava: 'ottava', Pedal: 'ped', Volta: 'volta', Glissando: 'gliss' };
     const kind = map[type];
     if (!kind) return;
     const nx = kid(el, 'next');
@@ -323,7 +341,7 @@ export function fromMSCX(text) {
     let tp = kind;
     if (kind === 'hairpin') { const hp = kid(el, 'HairPin'); tp = ['1', '3'].includes(txt(hp, 'subtype')) ? 'dim' : 'cresc'; }
     if (kind === 'ottava') { const ot = kid(el, 'Ottava'); const s = txt(ot, 'subtype'); tp = /vb|8b|down|1|3/.test(s) && !/8va/.test(s) ? '8vb' : '8va'; }
-    pendingSpanners.push({ type: tp, g, v, a: abs, b: end, segment: kind !== 'slur' });
+    pendingSpanners.push({ type: tp, g, v, a: abs, b: end, segment: kind !== 'slur' && kind !== 'gliss' });
   }
 }
 

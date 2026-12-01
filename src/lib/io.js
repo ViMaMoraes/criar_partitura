@@ -4,7 +4,8 @@ import {
   staffList, voicesIn, eventsWithTicks, eventCovering, mprops, setMprop, keyAt, track,
 } from './model';
 import { fromMSCX, fromMIDI } from './import-extra.js';
-import { INSTRUMENTS } from './instruments';
+import { INSTRUMENTS, instById } from './instruments';
+import { chordFrets } from './render.js';
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const CLEF_XML = {
@@ -12,6 +13,22 @@ const CLEF_XML = {
   bass: '<sign>F</sign><line>4</line>', alto: '<sign>C</sign><line>3</line>', tenor: '<sign>C</sign><line>4</line>', percussion: '<sign>percussion</sign>',
 };
 const ART_XML = { stacc: '<staccato/>', acc: '<accent/>', ten: '<tenuto/>', marc: '<strong-accent/>', stacciss: '<staccatissimo/>' };
+// Diagrama de acorde: <harmony> com <frame> (cordas e casas)
+function diagramXml(name, staff) {
+  const m = /^([A-G])([#b♯♭]?)(.*)$/.exec(name.trim());
+  if (!m) return '';
+  const alter = m[2] === '#' || m[2] === '♯' ? 1 : m[2] ? -1 : 0;
+  const suf = m[3] || '';
+  const kind = suf === '' ? 'major' : suf === 'm' ? 'minor' : suf === '7' ? 'dominant' : suf === 'm7' ? 'minor-seventh' : suf === 'maj7' ? 'major-seventh' : 'major';
+  const frets = chordFrets(name) || [];
+  const notes = frets.map((f, i) => (f < 0 ? '' : `<frame-note><string>${6 - i}</string><fret>${f}</fret></frame-note>`)).join('');
+  return `<harmony print-frame="yes"><root><root-step>${m[1]}</root-step>${alter ? `<root-alter>${alter}</root-alter>` : ''}</root><kind text="${esc(suf)}">${kind}</kind>${frets.length ? `<frame><frame-strings>6</frame-strings><frame-frets>5</frame-frets>${notes}</frame>` : ''}<staff>${staff}</staff></harmony>`;
+}
+const figXml = (fig) => `<figured-bass>${String(fig).split(/\s+/).filter(Boolean).map((f) => {
+  const m = /^([#b♯♭n]?)(\d*)([#b♯♭+]?)$/.exec(f) || [];
+  const acc = (c) => (c === '#' || c === '♯' ? 'sharp' : c === 'b' || c === '♭' ? 'flat' : c === 'n' ? 'natural' : c === '+' ? 'cross' : '');
+  return `<figure>${m[1] ? `<prefix>${acc(m[1])}</prefix>` : ''}${m[2] ? `<figure-number>${m[2]}</figure-number>` : ''}${m[3] ? `<suffix>${acc(m[3])}</suffix>` : ''}</figure>`;
+}).join('')}</figured-bass>`;
 const ORN_XML = { tr: '<trill-mark/>', mord: '<mordent/>', prall: '<inverted-mordent/>', turn: '<turn/>' };
 const TECH_XML = { up: '<up-bow/>', down: '<down-bow/>' };
 const JUMP_SOUND = { 'D.C.': 'dacapo="yes"', 'D.C. al Fine': 'dacapo="yes"', 'D.C. al Coda': 'dacapo="yes"', 'D.S.': 'dalsegno="segno"', 'D.S. al Fine': 'dalsegno="segno"', 'D.S. al Coda': 'dalsegno="segno"', Fine: 'fine="yes"', 'To Coda': 'tocoda="coda"' };
@@ -138,7 +155,10 @@ export function toMusicXML(score) {
             const mk = marks[`${g}:${v}:${m}:${r(t)}`] || [];
             if (ev.dyn) L.push(`<direction placement="below"><direction-type><dynamics><${ev.dyn}/></dynamics></direction-type><voice>${voice}</voice><staff>${si + 1}</staff></direction>`);
             if (ev.harm) L.push(`<direction placement="above"><direction-type><words>${esc(ev.harm)}</words></direction-type><voice>${voice}</voice><staff>${si + 1}</staff></direction>`);
+            if (ev.diagram) L.push(diagramXml(ev.diagram, si + 1));
             if (ev.text) L.push(`<direction placement="above"><direction-type><words font-style="italic">${esc(ev.text)}</words></direction-type><voice>${voice}</voice><staff>${si + 1}</staff></direction>`);
+            if (ev.instCh) L.push(`<direction placement="above"><direction-type><words font-weight="bold">${esc(instById(ev.instCh).name)}</words></direction-type><voice>${voice}</voice><staff>${si + 1}</staff></direction>`);
+            if (ev.fig && !ev.rest) L.push(figXml(ev.fig));
             for (const x of mk) {
               const { type } = x.sp;
               let dt = '';
@@ -179,7 +199,7 @@ export function toMusicXML(score) {
                 if (stop) no.push('<tied type="stop"/>');
                 if (start) no.push('<tied type="start"/>');
                 if (k === 0) {
-                  const arts = (ev.art || []).filter((a) => ART_XML[a]).map((a) => ART_XML[a]).join('');
+                  const arts = (ev.art || []).filter((a) => ART_XML[a]).map((a) => ART_XML[a]).join('') + (ev.breath === 'comma' ? '<breath-mark/>' : ev.breath === 'caesura' ? '<caesura/>' : '');
                   if (arts) no.push(`<articulations>${arts}</articulations>`);
                   const orn = (ev.art || []).filter((a) => ORN_XML[a]).map((a) => ORN_XML[a]).join('') + (ev.trem ? `<tremolo type="single">${ev.trem}</tremolo>` : '');
                   if (orn) no.push(`<ornaments>${orn}</ornaments>`);
@@ -188,6 +208,7 @@ export function toMusicXML(score) {
                   if ((ev.art || []).includes('ferm')) no.push('<fermata type="upright"/>');
                   if (ev.tup) { const ps = tupPos[ev.tup.id]; if (ps[0] === i) no.push('<tuplet type="start" bracket="yes"/>'); if (ps[ps.length - 1] === i) no.push('<tuplet type="stop"/>'); }
                   for (const x of mk) if (x.sp.type === 'slur') no.push(`<slur type="${x.end}" number="${x.num}"/>`);
+                  for (const x of mk) if (x.sp.type === 'gliss') no.push(`<glissando type="${x.end}" line-type="solid" number="${x.num}">${x.end === 'start' ? 'gliss.' : ''}</glissando>`);
                 }
                 if (ev.arp) no.push('<arpeggiate/>');
                 if (no.length) n += `<notations>${no.join('')}</notations>`;
@@ -387,6 +408,7 @@ export async function fromMusicXML(text) {
               if (jump) { if (pIndex === 0) setMprop(score, mi, 'jump', jump); }
               else if (ch.querySelector('metronome') || ch.querySelector('sound[tempo]') || dt.getAttribute('font-weight') === 'bold' && /^(grave|largo|lento|adagio|andante|moderato|allegr|vivace|presto|a tempo|rit|accel)/i.test(w)) { if (pIndex === 0) setMprop(score, mi, 'tempoText', w); }
               else if (w.length < 24 && /^[A-G][#b♯♭]?(m|maj|dim|aug|sus|add|°|ø|\d|\/|$)/.test(w)) P(st).harm = w;
+              else if (INSTRUMENTS.some((i) => i.name === w)) P(st).instCh = INSTRUMENTS.find((i) => i.name === w).id;
               else P(st).text = P(st).text ? P(st).text + ' ' + w : w;
             } else if (k === 'wedge') {
               const type = dt.getAttribute('type'), num = dt.getAttribute('number') || '1';
@@ -404,12 +426,18 @@ export async function fromMusicXML(text) {
           }
           const snd = ch.querySelector('sound[tempo]');
           if (snd && pIndex === 0 && mi > 0) setMprop(score, mi, 'bpm', Math.round(+snd.getAttribute('tempo')));
+        } else if (n === 'figured-bass') {
+          const acc = (x) => ({ sharp: '#', flat: 'b', natural: 'n', cross: '+' }[x] || '');
+          const figs = [...ch.querySelectorAll('figure')].map((f) => acc(q(f, 'prefix')) + q(f, 'figure-number') + acc(q(f, 'suffix'))).filter(Boolean);
+          if (figs.length) P(1).fig = figs.join(' ');
         } else if (n === 'harmony') {
           const root = q(ch, 'root-step'), ra = +q(ch, 'root-alter') || 0;
           const kind = ch.querySelector('kind'), kt = kind ? (kind.getAttribute('text') ?? '') : '';
           const kmap = { major: '', minor: 'm', dominant: '7', 'major-seventh': 'maj7', 'minor-seventh': 'm7', diminished: 'dim', augmented: 'aug', 'half-diminished': 'm7b5', 'suspended-fourth': 'sus4' };
           const bass = q(ch, 'bass-step');
-          if (root) P(+(q(ch, 'staff') || 1)).harm = root + (ra === 1 ? '#' : ra === -1 ? 'b' : '') + (kt || kmap[kind?.textContent] || '') + (bass ? '/' + bass : '');
+          const hName = root ? root + (ra === 1 ? '#' : ra === -1 ? 'b' : '') + (kt || kmap[kind?.textContent] || '') + (bass ? '/' + bass : '') : '';
+          if (hName && ch.querySelector('frame')) P(+(q(ch, 'staff') || 1)).diagram = hName;
+          else if (hName) P(+(q(ch, 'staff') || 1)).harm = hName;
         } else if (n === 'note') {
           if (ch.querySelector('cue')) continue;
           const st = +(q(ch, 'staff') || 1);
@@ -467,6 +495,8 @@ export async function fromMusicXML(text) {
             if ([...ch.querySelectorAll('tie')].some((t) => t.getAttribute('type') === 'start')) ev.tie = true;
             const arts = [];
             ch.querySelectorAll('articulations > *').forEach((a) => ART_IN[a.nodeName] && arts.push(ART_IN[a.nodeName]));
+            if (ch.querySelector('articulations > breath-mark')) ev.breath = 'comma';
+            if (ch.querySelector('articulations > caesura')) ev.breath = 'caesura';
             ch.querySelectorAll('ornaments > *').forEach((a) => { if (ORN_IN[a.nodeName]) arts.push(ORN_IN[a.nodeName]); if (a.nodeName === 'tremolo' && a.getAttribute('type') !== 'start' && a.getAttribute('type') !== 'stop') ev.trem = Math.max(1, Math.min(3, +a.textContent || 1)); });
             ch.querySelectorAll('technical > *').forEach((a) => { if (a.nodeName === 'up-bow') arts.push('up'); if (a.nodeName === 'down-bow') arts.push('down'); if (a.nodeName === 'fingering') ev.fing = a.textContent.trim(); });
             if (ch.querySelector('fermata')) arts.push('ferm');
@@ -481,6 +511,11 @@ export async function fromMusicXML(text) {
             });
             const stemEl = q(ch, 'stem');
             if (stemEl === 'up' || stemEl === 'down') ev.stem = stemEl === 'up' ? 1 : -1;
+            ch.querySelectorAll('notations glissando, notations slide').forEach((s) => {
+              const num = 'g' + (s.getAttribute('number') || '1');
+              if (s.getAttribute('type') === 'start') open[num + ':' + st] = { type: 'gliss', g: gBase + st - 1, v, a: { m: mi, t: filledAt(list) } };
+              else if (s.getAttribute('type') === 'stop') { const o = open[num + ':' + st]; if (o) { score.spanners.push({ id: uid(), ...o, b: { m: mi, t: filledAt(list) } }); delete open[num + ':' + st]; } }
+            });
             ch.querySelectorAll('notations slur').forEach((s) => {
               const num = 's' + (s.getAttribute('number') || '1');
               if (s.getAttribute('type') === 'start') open[num + ':' + st] = { type: 'slur', g: gBase + st - 1, v, a: { m: mi, t: filledAt(list) } };
@@ -494,6 +529,9 @@ export async function fromMusicXML(text) {
           if (pp.dyn) { ev.dyn = pp.dyn; delete pp.dyn; }
           if (pp.harm) { ev.harm = pp.harm; delete pp.harm; }
           if (pp.text) { ev.text = pp.text; delete pp.text; }
+          if (pp.fig && !ev.rest) { ev.fig = pp.fig; delete pp.fig; }
+          if (pp.instCh) { ev.instCh = pp.instCh; delete pp.instCh; }
+          if (pp.diagram) { ev.diagram = pp.diagram; delete pp.diagram; }
           if (pp.grace && !ev.rest) { ev.grace = pp.grace; delete pp.grace; }
           for (let i = pendStarts.length - 1; i >= 0; i--) {
             if (pendStarts[i].st !== st) continue;
@@ -613,16 +651,20 @@ export function toMIDI(score, timeline) {
   score.parts.forEach((part, i) => {
     let ch = i % 15; if (ch >= 9) ch++;
     const evs = [];
+    let prog = part.program;
     timeline.notes.filter((n) => n.part === i).forEach((n) => {
+      // troca de instrumento: muda o som (program change) a partir desta nota
+      if (n.program && n.program !== prog) { prog = n.program; evs.push([Math.round(n.t), 0xc0 | ch, Math.max(0, prog - 1), null]); }
       const v = Math.min(127, Math.round(n.vel * 110) + 10);
       const st = Math.round(n.t);
       evs.push([st, 0x90 | ch, Math.max(0, Math.min(127, n.midi)), v]);
       evs.push([st + Math.max(1, Math.round(n.len * (n.stacc ? 0.5 : 0.98))), 0x80 | ch, Math.max(0, Math.min(127, n.midi)), 0]);
     });
-    evs.sort((a, b) => a[0] - b[0] || (a[1] & 0xf0) - (b[1] & 0xf0));
+    const prio = (st) => ((st & 0xf0) === 0xc0 ? 0 : (st & 0xf0) === 0x80 ? 1 : 2);
+    evs.sort((a, b) => a[0] - b[0] || prio(a[1]) - prio(b[1]));
     const data = [0, 0xff, 0x03, ...vlq(part.name.length), ...str(part.name.replace(/[^\x20-\x7e]/g, '?')), 0, 0xc0 | ch, Math.max(0, part.program - 1)];
     let last = 0;
-    for (const e of evs) { data.push(...vlq(e[0] - last), e[1], e[2], e[3]); last = e[0]; }
+    for (const e of evs) { data.push(...vlq(e[0] - last), e[1], e[2]); if (e[3] != null) data.push(e[3]); last = e[0]; }
     data.push(0, 0xff, 0x2f, 0);
     tracks.push(data);
   });

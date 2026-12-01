@@ -1,4 +1,5 @@
 // Sintetizador simples (Web Audio) e reprodução da partitura.
+import { instById } from './instruments';
 import { pitchMidi, evLen, measureLenAt, measureCount, mprops, tempoAt } from './model';
 
 let ctx = null, master = null;
@@ -144,6 +145,7 @@ export function buildTimeline(score) {
         const tr = v ? staff.voices && staff.voices[v] : staff.measures;
         if (!tr) continue;
         let vel = DYN_VEL.mf;
+        let sound = part.sound, program = part.program;
         const open = new Map();
         order.forEach((m, k) => {
           const meas = tr[m] || [];
@@ -152,13 +154,14 @@ export function buildTimeline(score) {
           for (const ev of meas) {
             const len = evLen(ev);
             if (ev.dyn && DYN_VEL[ev.dyn]) vel = DYN_VEL[ev.dyn];
+            if (ev.instCh) { const ni = instById(ev.instCh); sound = ni.sound; program = ni.program; }
             if (!ev.rest) {
               const shift = (part.transpose || 0) + octaves(g, v, m, rel);
               const next = new Map();
               let start = t, l = len;
               if (ev.grace && ev.grace.length) {
                 const gl = Math.min(60, len / 4);
-                ev.grace.forEach((gr, gi) => gr.notes.forEach((q) => notes.push({ t: start + gi * gl, len: gl, midi: pitchMidi(q) + shift, part: pi, sound: part.sound, vel: vel * 0.9 })));
+                ev.grace.forEach((gr, gi) => gr.notes.forEach((q) => notes.push({ t: start + gi * gl, len: gl, midi: pitchMidi(q) + shift, part: pi, sound, program, vel: vel * 0.9 })));
                 start += gl * ev.grace.length; l -= gl * ev.grace.length;
               }
               const arts = ev.art || [];
@@ -168,7 +171,7 @@ export function buildTimeline(score) {
                 if (nn) nn.len += l;
                 else {
                   const accent = arts.some((a) => a === 'acc' || a === 'marc');
-                  nn = { t: start + (ev.arp ? ev.notes.indexOf(q) * 20 : 0), len: l, midi, part: pi, sound: part.sound, vel: Math.min(1, vel * (accent ? 1.25 : 1)), stacc: arts.includes('stacc') || arts.includes('stacciss'), ferm: arts.includes('ferm') };
+                  nn = { t: start + (ev.arp ? ev.notes.indexOf(q) * 20 : 0), len: l, midi, part: pi, sound, program, vel: Math.min(1, vel * (accent ? 1.25 : 1)), stacc: arts.includes('stacc') || arts.includes('stacciss'), ferm: arts.includes('ferm') };
                   notes.push(nn);
                   if (arts.includes('tr')) {
                     // trinado: alterna com a nota de cima

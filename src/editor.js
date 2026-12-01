@@ -3,7 +3,7 @@ import * as M from './lib/model';
 import { renderScore, hitTest, pitchFromY, drawCursor, drawShadow, drawPlayhead, findBox, VOICE_COLORS } from './lib/render.js';
 import { playTone, Player, buildTimeline, ensureAudio } from './lib/audio.js';
 import { toMusicXML, importFile, toMIDI, download, safeName } from './lib/io.js';
-import { instById } from './lib/instruments';
+import { instById, INSTRUMENTS, FAMILIES } from './lib/instruments';
 import { store, saveScore, restoreBackup, setThumb, allScores } from './lib/storage';
 import { makeThumb } from './lib/thumbs';
 
@@ -546,7 +546,7 @@ function addSpanner(type) {
   } else {
     const t = target();
     if (!t || !getEv(t)) return toast('Selecione a nota inicial (ou uma faixa de compassos)');
-    const end = nextPos({ g: t.g, v: t.v || 0, m: t.m, t: t.t }, type === 'slur') || t;
+    const end = nextPos({ g: t.g, v: t.v || 0, m: t.m, t: t.t }, type === 'slur' || type === 'gliss') || t;
     made.push({ id: M.uid(), type, g: t.g, v: t.v || 0, a: { m: t.m, t: t.t }, b: { m: end.m, t: end.t } });
   }
   if (!made.length) return;
@@ -859,6 +859,18 @@ function transpose(semis, newKey = null, steps = null) {
 
 // Janela "Transpor" (como no MuseScore): para um tom ou por intervalo
 const INTERVALS = [[1, '2ª menor'], [2, '2ª maior'], [3, '3ª menor'], [4, '3ª maior'], [5, '4ª justa'], [6, 'Trítono'], [7, '5ª justa'], [8, '6ª menor'], [9, '6ª maior'], [10, '7ª menor'], [11, '7ª maior'], [12, 'Oitava']];
+// Troca de instrumento no meio da peça (muda o som a partir da nota)
+function openInstChange() {
+  const t = target();
+  if (!getEv(t)) return toast('Selecione a nota onde o instrumento muda');
+  const sel = $('#dlgInstCh select');
+  if (!sel.options.length) {
+    sel.innerHTML = '<option value="">(voltar ao original / remover)</option>' + FAMILIES.map((f) => `<optgroup label="${f.name}">` + INSTRUMENTS.filter((i) => i.family === f.id).map((i) => `<option value="${i.id}">${i.name}</option>`).join('') + '</optgroup>').join('');
+  }
+  sel.value = getEv(t).instCh || '';
+  $('#dlgInstCh').showModal();
+}
+
 function openTranspose() {
   const f = $('#dlgTranspose form');
   if (!f.interval.options.length) f.interval.innerHTML = INTERVALS.map(([v, n]) => `<option value="${v}">${n}</option>`).join('');
@@ -930,11 +942,14 @@ const TEXT_KINDS = {
   harm: { title: 'Cifra (ex.: C, Am7, G/B)', hint: 'Enter = próxima nota.', key: 'harm', next: true },
   text: { title: 'Texto de expressão (ex.: dolce, pizz., arco)', hint: 'Aparece acima da pauta.', key: 'text' },
   fing: { title: 'Dedilhado (ex.: 1, 2, 3)', hint: 'Enter = próxima nota.', key: 'fing', next: true },
+  diagram: { title: 'Diagrama de acorde para violão (ex.: Am, G7, F#m, Bbmaj7)', hint: 'Enter = próxima nota. Aparece acima da pauta.', key: 'diagram', next: true },
+  fig: { title: 'Baixo cifrado (ex.: 6, 6 4, 7, #)', hint: 'Separe com espaço para empilhar (6 4). Enter = próxima nota.', key: 'fig', next: true },
   reh: { title: 'Marca de ensaio (ex.: A, B, Refrão)', hint: 'Fica no início do compasso.', mprop: 'reh' },
   tempoText: { title: 'Indicação de andamento (ex.: Allegro, Adagio)', hint: 'Fica no início do compasso.', mprop: 'tempoText' },
   bpm: { title: 'Metrônomo: semínimas por minuto (ex.: 120)', hint: 'Muda o andamento a partir deste compasso.', mprop: 'bpm', number: true },
 };
 let textKind = 'lyric';
+let textSel = null; // nota onde a janela de texto está escrevendo (não muda se a seleção mudar)
 let textVerse = 0;
 const getLyric = (e, k) => (k === 0 ? e.lyric || '' : (e.lyrics && e.lyrics[k]) || '');
 function setLyric(e, k, val) {
@@ -963,6 +978,7 @@ function openText(kind) {
     if (!getEv(tgt)) return toast('Selecione uma nota primeiro');
     if (S.mode === 'input') { S.sel = { ...tgt }; setMode('normal'); }
     S.range = null;
+    textSel = { ...S.sel };
     if (kind === 'lyric') textVerse = 0;
     $('#textInput').value = kind === 'lyric' ? getLyric(getEv(S.sel), textVerse) : getEv(S.sel)[k.key] || '';
   }
@@ -984,8 +1000,8 @@ function nextRehearsal() {
 function currentText() {
   const k = TEXT_KINDS[textKind];
   if (k.mprop) return String(M.mprops(S.score, textMeasure)[k.mprop] ?? '');
-  if (textKind === 'lyric') return getLyric(getEv(S.sel) || {}, textVerse);
-  return (getEv(S.sel) || {})[k.key] || '';
+  if (textKind === 'lyric') return getLyric(getEv(textSel) || {}, textVerse);
+  return (getEv(textSel) || {})[k.key] || '';
 }
 function applyText(val) {
   const k = TEXT_KINDS[textKind];
@@ -995,7 +1011,7 @@ function applyText(val) {
     return;
   }
   edit(() => {
-    const e = getEv(S.sel);
+    const e = getEv(textSel);
     if (!e) return false;
     if (textKind === 'lyric') return setLyric(e, textVerse, val);
     if (val) e[k.key] = val; else delete e[k.key];
@@ -1003,13 +1019,13 @@ function applyText(val) {
 }
 function nextTextTarget() {
   if (!TEXT_KINDS[textKind].next) return false;
-  let p = S.sel;
+  let p = textSel;
   for (let k = 0; k < 2000; k++) {
     const np = movePos(p, 1);
     if (np.m === p.m && Math.abs(np.t - p.t) < 0.01) return false;
     p = np;
     const ev = getEv(p);
-    if (textKind === 'harm' || (ev && !ev.rest)) { S.sel = { ...p, n: null }; scheduleRender(); ensureVisible(p.g, p.m); return true; }
+    if (textKind === 'harm' || (ev && !ev.rest)) { S.sel = { ...p, n: null }; textSel = { ...S.sel }; scheduleRender(); ensureVisible(p.g, p.m); return true; }
   }
   return false;
 }
@@ -1242,6 +1258,7 @@ const PALETTES = [
   { name: 'Repetições e saltos', items: [['m:repStart', '𝄆', 'Início de repetição'], ['m:repEnd', '𝄇', 'Fim de repetição'], ['volta:1.', '1.', 'Casa 1'], ['volta:2.', '2.', 'Casa 2'], ['volta:3.', '3.', 'Casa 3'], ['mk:segno', '𝄋', 'Segno'], ['mk:coda', '𝄌', 'Coda'], ['j:D.C.', 'D.C.', 'Da Capo'], ['j:D.C. al Fine', 'D.C. al Fine', 'Da Capo al Fine'], ['j:D.C. al Coda', 'D.C. al Coda', 'Da Capo al Coda'], ['j:D.S.', 'D.S.', 'Dal Segno'], ['j:D.S. al Fine', 'D.S. al Fine', 'Dal Segno al Fine'], ['j:D.S. al Coda', 'D.S. al Coda', 'Dal Segno al Coda'], ['j:Fine', 'Fine', 'Fine'], ['j:To Coda', 'To Coda', 'Ao Coda']] },
   { name: 'Fórmulas de compasso', items: ['2/4', '3/4', '4/4', '5/4', '6/4', '2/2', '3/8', '6/8', '9/8', '12/8', '5/8', '7/8'].map((t) => ['time:' + t, t, `Mudar para ${t} a partir do compasso selecionado`])
     .concat([['pickup:480', 'Anac. 1', 'Anacruse de 1 tempo (semínima)'], ['pickup:960', 'Anac. 2', 'Anacruse de 2 tempos'], ['pickup:1440', 'Anac. 3', 'Anacruse de 3 tempos'], ['pickup:240', 'Anac. ♪', 'Anacruse de uma colcheia'], ['pickup:0', 'Sem anac.', 'Remover anacruse']]) },
+  { name: 'Notação extra', items: [['breath:comma', ',', 'Respiração'], ['breath:caesura', '//', 'Cesura'], ['line:gliss', 'gliss.', 'Glissando até a próxima nota'], ['instch', 'Instr.', 'Troca de instrumento…'], ['txt:diagram', '▦', 'Diagrama de acorde (violão)'], ['txt:fig', '6 4', 'Baixo cifrado']] },
   { name: 'Barras de compasso', items: [['bar:double', '‖', 'Barra dupla'], ['bar:final', '𝄂', 'Barra final'], ['brk', '↵', 'Quebra de linha antes do compasso']] },
   { name: 'Claves', items: [['clef:treble', '𝄞', 'Clave de Sol'], ['clef:bass', '𝄢', 'Clave de Fá'], ['clef:alto', '𝄡³', 'Clave de Dó (3ª linha)'], ['clef:tenor', '𝄡⁴', 'Clave de Dó (4ª linha)'], ['clef:treble8', '𝄞₈', 'Clave de Sol 8vb'], ['clef:percussion', '𝄥', 'Percussão']] },
   { name: 'Armaduras e andamento', items: [['key', '♯♭', 'Mudança de tonalidade…'], ['txt:tempoText', 'Allegro', 'Texto de andamento…'], ['txt:bpm', '♩=', 'Metrônomo…']] },
@@ -1314,6 +1331,8 @@ function runPalette(id) {
     case 'txt': return openText(arg);
     case 'beam': return setEvProp('beam', arg === 'auto' ? null : arg);
     case 'stem': return flipStem();
+    case 'breath': return setEvProp('breath', arg);
+    case 'instch': return openInstChange();
     case 'respell': return respell();
     case 'transpose': return openTranspose();
     default: return null;
@@ -1831,12 +1850,26 @@ function bind() {
   $('#dlgText').addEventListener('close', () => {
     const val = $('#textInput').value.trim();
     if ($('#dlgText').returnValue === 'done') return;
-    if ((S.sel || TEXT_KINDS[textKind].mprop) && val !== currentText()) applyText(val);
+    if ((textSel || TEXT_KINDS[textKind].mprop) && val !== currentText()) applyText(val);
   });
   $('#verseUp').addEventListener('click', () => { applyText($('#textInput').value.trim()); setVerse(textVerse - 1); $('#textInput').focus(); });
   $('#verseDown').addEventListener('click', () => { applyText($('#textInput').value.trim()); setVerse(textVerse + 1); $('#textInput').focus(); });
   $('#dlgTranspose').addEventListener('close', () => { if ($('#dlgTranspose').returnValue === 'ok') applyTransposeDialog(); });
+  $('#dlgInstCh').addEventListener('close', () => {
+    if ($('#dlgInstCh').returnValue !== 'ok') return;
+    const v = $('#dlgInstCh select').value;
+    const t = target();
+    edit(() => { const e = getEv(t); if (!e) return false; if (v) e.instCh = v; else delete e.instCh; });
+  });
   $('#textInput').addEventListener('keydown', (e) => {
+    // Enter = próxima nota (antes, o Enter fechava a janela)
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      applyText($('#textInput').value.trim());
+      if (nextTextTarget()) { $('#textInput').value = currentText(); $('#textInput').focus(); }
+      else $('#dlgText').close('done');
+      return;
+    }
     if (textKind === 'lyric' && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
       e.preventDefault();
       applyText($('#textInput').value.trim());

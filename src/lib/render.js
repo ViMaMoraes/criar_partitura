@@ -1,4 +1,6 @@
 // Desenho da partitura com VexFlow + mapa de posições para clique/toque.
+import { instById } from './instruments';
+const instName = (id) => instById(id).name;
 import {
   DUR_VF, measureLenAt, timeAt, keyAlter, staffList, measureCount, diatonic, fromDiatonic, eventsWithTicks, staffFifths,
   voicesIn, clefAt, mprops,
@@ -21,6 +23,54 @@ const SVGNS = 'http://www.w3.org/2000/svg';
 const JUMPS = { 'D.C.': 'DC', 'D.C. al Fine': 'DC_AL_FINE', 'D.C. al Coda': 'DC_AL_CODA', 'D.S.': 'DS', 'D.S. al Fine': 'DS_AL_FINE', 'D.S. al Coda': 'DS_AL_CODA', Fine: 'FINE', 'To Coda': 'TO_CODA' };
 
 const vfClef = (c) => (c === 'treble8' ? 'treble' : c);
+
+// ---------- diagramas de acorde (violão, afinação padrão) ----------
+const OPEN = {
+  C: [-1, 3, 2, 0, 1, 0], Cm: [-1, 3, 5, 5, 4, 3], C7: [-1, 3, 2, 3, 1, 0], Cmaj7: [-1, 3, 2, 0, 0, 0],
+  D: [-1, -1, 0, 2, 3, 2], Dm: [-1, -1, 0, 2, 3, 1], D7: [-1, -1, 0, 2, 1, 2], Dm7: [-1, -1, 0, 2, 1, 1], Dmaj7: [-1, -1, 0, 2, 2, 2],
+  E: [0, 2, 2, 1, 0, 0], Em: [0, 2, 2, 0, 0, 0], E7: [0, 2, 0, 1, 0, 0], Em7: [0, 2, 0, 0, 0, 0], Emaj7: [0, 2, 1, 1, 0, 0],
+  G: [3, 2, 0, 0, 0, 3], G7: [3, 2, 0, 0, 0, 1], Gmaj7: [3, 2, 0, 0, 0, 2],
+  A: [-1, 0, 2, 2, 2, 0], Am: [-1, 0, 2, 2, 1, 0], A7: [-1, 0, 2, 0, 2, 0], Am7: [-1, 0, 2, 0, 1, 0], Amaj7: [-1, 0, 2, 1, 2, 0],
+  F: [1, 3, 3, 2, 1, 1], Fm: [1, 3, 3, 1, 1, 1],
+};
+const SHAPES = {
+  E: { '': [0, 2, 2, 1, 0, 0], m: [0, 2, 2, 0, 0, 0], 7: [0, 2, 0, 1, 0, 0], m7: [0, 2, 0, 0, 0, 0], maj7: [0, -1, 1, 1, 0, -1] },
+  A: { '': [-1, 0, 2, 2, 2, 0], m: [-1, 0, 2, 2, 1, 0], 7: [-1, 0, 2, 0, 2, 0], m7: [-1, 0, 2, 0, 1, 0], maj7: [-1, 0, 2, 1, 2, 0] },
+};
+const NOTE_SEMI = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+export function chordFrets(name) {
+  const m = /^([A-G])([#b♯♭]?)(m(?!aj)|)(maj7|7|m7)?/.exec((name || '').trim());
+  if (!m) return null;
+  const root = m[1], acc = m[2] === '#' || m[2] === '♯' ? 1 : m[2] === 'b' || m[2] === '♭' ? -1 : 0;
+  let kind = (m[3] || '') + (m[4] || '');
+  if (kind === 'm7' || kind === 'mm7') kind = 'm7';
+  const key = root + (acc ? '' : '') + kind;
+  if (!acc && OPEN[key]) return OPEN[key];
+  const semi = (NOTE_SEMI[root] + acc + 12) % 12;
+  const shapeKind = SHAPES.E[kind] ? kind : kind.startsWith('m') ? 'm' : '';
+  const fE = (semi - 4 + 12) % 12 || 12, fA = (semi - 9 + 12) % 12 || 12;
+  const [shape, fret] = fE <= fA ? [SHAPES.E[shapeKind], fE] : [SHAPES.A[shapeKind], fA];
+  return shape.map((f) => (f < 0 ? -1 : f + fret));
+}
+function drawDiagram(svg, x, y, name) {
+  const frets = chordFrets(name);
+  if (!frets) return;
+  const g = svgEl('g', { class: 'diagram' }, svg);
+  const played = frets.filter((f) => f > 0);
+  const minF = played.length ? Math.min(...played) : 1;
+  const base = Math.max(...frets) > 4 ? minF : 1;
+  const W = 30, H = 32, sx = W / 5, sy = H / 4, left = x - W / 2;
+  svgEl('text', { x, y: y - 14, 'text-anchor': 'middle', 'font-family': 'Arial', 'font-size': 11, 'font-weight': 'bold', fill: '#111', stroke: 'none' }, g).textContent = name;
+  for (let i = 0; i < 6; i++) svgEl('line', { x1: left + i * sx, x2: left + i * sx, y1: y, y2: y + H, stroke: '#333', 'stroke-width': 0.8 }, g);
+  for (let j = 0; j <= 4; j++) svgEl('line', { x1: left, x2: left + W, y1: y + j * sy, y2: y + j * sy, stroke: '#333', 'stroke-width': j === 0 && base === 1 ? 2.5 : 0.8 }, g);
+  if (base > 1) svgEl('text', { x: left - 4, y: y + sy * 0.8, 'text-anchor': 'end', 'font-family': 'Arial', 'font-size': 8, fill: '#333', stroke: 'none' }, g).textContent = base + 'fr';
+  frets.forEach((f, i) => {
+    const cx = left + i * sx;
+    if (f < 0) svgEl('text', { x: cx, y: y - 2, 'text-anchor': 'middle', 'font-family': 'Arial', 'font-size': 7, fill: '#333', stroke: 'none' }, g).textContent = '×';
+    else if (f === 0) svgEl('circle', { cx, cy: y - 4, r: 2, fill: 'none', stroke: '#333', 'stroke-width': 0.8 }, g);
+    else svgEl('circle', { cx, cy: y + (f - base + 0.5) * sy, r: 2.4, fill: '#111', stroke: 'none' }, g);
+  });
+}
 // Letra: verso 1 em ev.lyric; versos 2+ em ev.lyrics[1..]
 export const verses = (ev) => { const out = [ev.lyric || '']; (ev.lyrics || []).forEach((x, i) => { if (i > 0) out[i] = x || ''; }); return out; };
 const verseCount = (ev) => { const v = verses(ev); let n = 0; v.forEach((x, i) => { if (x) n = i + 1; }); return n; };
@@ -123,6 +173,8 @@ export function renderScore(el, score, opts) {
   const hasLyrics = nVerses.map((n) => n > 0);
   const hasDyn = staves.map(({ staff }) => anyEv(staff, (e) => e.dyn));
   const hasHair = staves.map(({ g }) => (score.spanners || []).some((sp) => sp.g === g && ['cresc', 'dim', 'ped', '8vb'].includes(sp.type)));
+  const hasDiag = staves.map(({ staff }) => anyEv(staff, (e) => e.diagram));
+  const hasFig = staves.map(({ staff }) => anyEv(staff, (e) => e.fig));
   const topOf = (m) => { const p = mprops(score, m); return m === 0 || p.volta || p.reh || p.bpm || p.tempoText || p.jump || p.marker; };
   let y = score.title || score.composer || only != null || opts.placeholders ? 120 : 30;
   for (const s of systems) {
@@ -130,9 +182,10 @@ export function renderScore(el, score, opts) {
     s.y0 = y;
     y += 30 + (s.measures.some(topOf) ? 34 : 0);
     staves.forEach(({ s: si, part }, li) => {
+      if (hasDiag[li]) y += 92;
       s.staffY[li] = y;
       const nextSamePart = si < part.staves.length - 1;
-      y += (nextSamePart ? 80 : 100) + (hasLyrics[li] ? 26 + (nVerses[li] - 1) * 18 : 0) + (hasDyn[li] || hasHair[li] ? 16 : 0) + (hasLyrics[li] && (hasDyn[li] || hasHair[li]) ? 10 : 0);
+      y += (nextSamePart ? 80 : 100) + (hasLyrics[li] ? 26 + (nVerses[li] - 1) * 18 : 0) + (hasDyn[li] || hasHair[li] ? 16 : 0) + (hasLyrics[li] && (hasDyn[li] || hasHair[li]) ? 10 : 0) + (hasFig[li] ? 34 : 0);
     });
     y += 20;
     s.y1 = y;
@@ -320,6 +373,7 @@ export function renderScore(el, score, opts) {
             if (ev.dots && !ev.mr) vf.Dot.buildAndAttach([n], { all: true });
             if (ev.fing) n.addModifier(new vf.Annotation(ev.fing).setFont('Arial', 10).setVerticalJustification(vf.Annotation.VerticalJustify.TOP), 0);
             if (ev.harm) n.addModifier(new vf.Annotation(ev.harm).setFont('Arial', 14, 'bold').setVerticalJustification(vf.Annotation.VerticalJustify.TOP), 0);
+            if (ev.instCh) n.addModifier(new vf.Annotation(instName(ev.instCh)).setFont('Arial', 12, 'bold').setVerticalJustification(vf.Annotation.VerticalJustify.TOP), 0);
             if (ev.text) n.addModifier(new vf.Annotation(ev.text).setFont('Times New Roman', 14, 'normal', 'italic').setVerticalJustification(vf.Annotation.VerticalJustify.TOP), 0);
             const color = VOICE_COLORS[v] || SEL;
             if (isSel(g, v, m, t) || inRange(g, m, t)) {
@@ -364,6 +418,25 @@ export function renderScore(el, score, opts) {
       allVoices.forEach(({ vo, li }) => vo.draw(ctx, vstaves[li]));
       allBeams.forEach((b) => b.setContext(ctx).draw());
       allTuplets.forEach((t) => t.setContext(ctx).draw());
+
+      // respiração, cesura, diagramas de acorde e baixo cifrado (desenhados à parte)
+      perStaff.forEach(({ items, li }) => {
+        const top = vstaves[li].getYForLine(0), bot = vstaves[li].getYForLine(4);
+        items.forEach(({ notes, evs }) => evs.forEach(({ ev }, i) => {
+          if (!ev.breath && !ev.diagram && !ev.fig) return;
+          let x0, x1;
+          try { x0 = notes[i].getAbsoluteX(); x1 = x0 + notes[i].getGlyphWidth(); } catch (e) { return; }
+          if (ev.breath === 'comma') svgEl('text', { x: x1 + 10, y: top - 4, 'font-family': 'Georgia, serif', 'font-size': 26, 'font-weight': 'bold', fill: '#111', stroke: 'none' }, svg).textContent = ',';
+          if (ev.breath === 'caesura') {
+            const cx = x1 + 14;
+            for (const d of [0, 5]) svgEl('line', { x1: cx + d - 4, y1: top + 8, x2: cx + d + 3, y2: top - 8, stroke: '#111', 'stroke-width': 2 }, svg);
+          }
+          if (ev.diagram) drawDiagram(svg, (x0 + x1) / 2, top - 96, ev.diagram);
+          if (ev.fig) String(ev.fig).split(/\s+/).filter(Boolean).forEach((f, k) => {
+            svgEl('text', { x: (x0 + x1) / 2, y: bot + 22 + k * 13, 'text-anchor': 'middle', 'font-family': 'Georgia, serif', 'font-size': 12, fill: '#111', stroke: 'none' }, svg).textContent = f.replace(/#/g, '♯').replace(/b(?=\d|$)/g, '♭');
+          });
+        }));
+      });
 
       // dinâmicas e letra em linhas fixas abaixo da pauta
       perStaff.forEach(({ items, li }) => {
@@ -471,6 +544,15 @@ export function renderScore(el, score, opts) {
           h.setPosition(vf.Modifier.Position.BELOW);
           if (style) h.setStyle(style);
           h.setContext(ctx).draw();
+        } else if (sp.type === 'gliss') {
+          if (f === l) return;
+          const fx = f.getAbsoluteX() + f.getGlyphWidth() + 3, lx = l.getAbsoluteX() - 3;
+          const fy = f.getYs()[0], ly = l.getYs()[0];
+          const ln = svgEl('line', { x1: fx, y1: fy, x2: lx, y2: ly, stroke: style ? SEL : '#111', 'stroke-width': 1.3 }, svg);
+          void ln;
+          const ang = (Math.atan2(ly - fy, lx - fx) * 180) / Math.PI;
+          const t = svgEl('text', { x: (fx + lx) / 2, y: (fy + ly) / 2 - 4, 'text-anchor': 'middle', 'font-family': 'Georgia, serif', 'font-style': 'italic', 'font-size': 10, fill: '#111', stroke: 'none', transform: `rotate(${ang} ${(fx + lx) / 2} ${(fy + ly) / 2 - 4})` }, svg);
+          t.textContent = 'gliss.';
         } else if (sp.type === '8va' || sp.type === '8vb' || sp.type === 'ped') {
           const tb = new vf.TextBracket({
             start: f, stop: l, text: sp.type === 'ped' ? 'Ped.' : '8', superscript: sp.type === '8va' ? 'va' : sp.type === '8vb' ? 'vb' : '',
