@@ -1,8 +1,9 @@
 // Catálogo de instrumentos.
+import type { Instrument, Template } from './types';
 // clefs: uma clave por pauta. transpose: semitons de escrito -> soando (para reprodução e MusicXML).
 // program: número de programa General MIDI (1-128). sound: timbre do sintetizador interno.
 
-export const FAMILIES = [
+export const FAMILIES: { id: string; name: string }[] = [
   { id: 'madeiras', name: 'Madeiras' },
   { id: 'metais', name: 'Metais' },
   { id: 'percussao', name: 'Percussão' },
@@ -12,7 +13,7 @@ export const FAMILIES = [
   { id: 'cordas', name: 'Cordas (orquestra)' },
 ];
 
-export const INSTRUMENTS = [
+export const INSTRUMENTS: Instrument[] = [
   // Madeiras
   { id: 'piccolo', family: 'madeiras', name: 'Flautim', abbr: 'Fltm.', clefs: ['treble'], transpose: 12, program: 73, sound: 'flute' },
   { id: 'flute', family: 'madeiras', name: 'Flauta', abbr: 'Fl.', clefs: ['treble'], transpose: 0, program: 74, sound: 'flute' },
@@ -56,10 +57,10 @@ export const INSTRUMENTS = [
   { id: 'contrabass', family: 'cordas', name: 'Contrabaixo', abbr: 'Cb.', clefs: ['bass'], transpose: -12, program: 44, sound: 'strings' },
 ];
 
-export const instById = (id) => INSTRUMENTS.find((i) => i.id === id) || INSTRUMENTS.find((i) => i.id === 'piano');
+export const instById = (id: string): Instrument => INSTRUMENTS.find((i) => i.id === id) || INSTRUMENTS.find((i) => i.id === 'piano')!;
 
 // Modelos (templates), como no assistente de nova partitura.
-export const TEMPLATES = [
+export const TEMPLATES: Template[] = [
   { id: 'piano', name: 'Piano', parts: ['piano'] },
   { id: 'voz-piano', name: 'Voz e piano', parts: ['voice', 'piano'] },
   { id: 'violao', name: 'Violão', parts: ['guitar'] },

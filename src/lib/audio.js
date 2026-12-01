@@ -1,5 +1,5 @@
 // Sintetizador simples (Web Audio) e reprodução da partitura.
-import { pitchMidi, evLen, measureLen, measureCount, mprops, tempoAt } from './model.js';
+import { pitchMidi, evLen, measureLen, measureCount, mprops, tempoAt } from './model';
 
 let ctx = null, master = null;
 

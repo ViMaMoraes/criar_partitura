@@ -1,26 +1,10 @@
-<!doctype html>
-<html lang="pt-BR">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-  <title>MVCriaPartitura</title>
-  <meta name="description" content="Editor de partituras para tablet: crie e edite partituras para qualquer instrumento ou orquestra.">
-  <meta name="theme-color" content="#1b2a4a">
-  <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-capable" content="yes">
-  <link rel="manifest" href="manifest.webmanifest">
-  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
-  <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="css/app.css">
-</head>
-<body>
-  <header class="topbar">
-    <div class="brand"><img src="icons/icon.svg" alt="" width="28" height="28"><span>MVCriaPartitura</span></div>
+<header class="topbar">
+    <button class="brand" data-cmd="home" title="Início (minhas partituras)"><span class="home-ico" aria-hidden="true">⌂</span><img src="icons/icon.svg" alt="" width="28" height="28"><span>Início</span></button>
     <div class="menu-wrap">
       <button class="btn" data-menu="file">Arquivo ▾</button>
       <div class="menu" id="menu-file" hidden>
         <button data-cmd="new">Nova partitura…</button>
-        <button data-cmd="library">Minhas partituras…</button>
+        <button data-cmd="home">Início (minhas partituras)</button>
         <hr>
         <button data-cmd="open">Abrir / importar arquivo… <small>MuseScore · MusicXML · MIDI</small></button>
         <button data-cmd="save">Salvar no Drive / salvar arquivo <small>Ctrl+S</small></button>
@@ -133,52 +117,6 @@
   <input type="file" id="fileInput" hidden>
   <div id="printArea"></div>
 
-  <!-- Nova partitura -->
-  <dialog id="dlgNew">
-    <form method="dialog" class="dlg">
-      <h2>Nova partitura</h2>
-      <div class="grid2">
-        <label>Título<input name="title" value="Minha partitura"></label>
-        <label>Subtítulo<input name="subtitle"></label>
-        <label>Compositor(a)<input name="composer"></label>
-        <label>Letrista<input name="lyricist"></label>
-      </div>
-      <h3>Modelo</h3>
-      <div class="templates" id="tplList"></div>
-      <div class="grid4">
-        <label>Tonalidade<select name="key" class="keySelect"></select></label>
-        <label>Fórmula de compasso<select name="time" class="timeSelect"></select></label>
-        <label>Andamento (♩)<input name="tempo" type="number" value="100" min="20" max="400"></label>
-        <label>Compassos<input name="measures" type="number" value="16" min="1" max="999"></label>
-      </div>
-      <div class="actions">
-        <button value="cancel" class="btn">Cancelar</button>
-        <button value="ok" class="btn primary">Criar partitura</button>
-      </div>
-    </form>
-  </dialog>
-
-  <!-- Instrumentos -->
-  <dialog id="dlgInst">
-    <form method="dialog" class="dlg wide">
-      <h2>Instrumentos</h2>
-      <div class="inst-cols">
-        <div>
-          <h3>Disponíveis</h3>
-          <div id="instCatalog" class="inst-catalog"></div>
-        </div>
-        <div>
-          <h3>Na partitura <small>(de cima para baixo)</small></h3>
-          <div id="instCurrent" class="inst-current"></div>
-        </div>
-      </div>
-      <div class="actions">
-        <button value="cancel" class="btn">Cancelar</button>
-        <button value="ok" class="btn primary">Aplicar</button>
-      </div>
-    </form>
-  </dialog>
-
   <!-- Propriedades -->
   <dialog id="dlgProps">
     <form method="dialog" class="dlg">
@@ -198,18 +136,6 @@
       <div class="actions">
         <button value="cancel" class="btn">Cancelar</button>
         <button value="ok" class="btn primary">Aplicar</button>
-      </div>
-    </form>
-  </dialog>
-
-  <!-- Biblioteca -->
-  <dialog id="dlgLib">
-    <form method="dialog" class="dlg">
-      <h2>Minhas partituras</h2>
-      <p class="hint">Ficam salvas automaticamente neste aparelho. Use "Salvar projeto" para guardar uma cópia em arquivo.</p>
-      <div id="libList" class="lib-list"></div>
-      <div class="actions">
-        <button value="cancel" class="btn">Fechar</button>
       </div>
     </form>
   </dialog>
@@ -310,8 +236,3 @@
       <div class="actions"><button value="ok" class="btn primary">Entendi</button></div>
     </form>
   </dialog>
-
-  <script src="vendor/vexflow-4.2.5.js"></script>
-  <script type="module" src="js/app.js"></script>
-</body>
-</html>

@@ -1,113 +1,118 @@
 // Modelo de dados da partitura e operações de edição (estilo MuseScore: sobrescrever a partir do cursor).
-import { instById } from './instruments.js';
+import { instById } from './instruments';
+import type {
+  Pitch, Step, Clef, NoteEvent, Measure, Staff, Track, Part, Score, MeasureProps, NewScoreOptions, Pos,
+} from './types';
+export type * from './types';
 
 export const TPQ = 480; // ticks por semínima
-export const BASES = [1920, 960, 480, 240, 120, 60, 30];
-export const DUR_VF = { 1920: 'w', 960: 'h', 480: 'q', 240: '8', 120: '16', 60: '32', 30: '64' };
-export const DUR_XML = { 1920: 'whole', 960: 'half', 480: 'quarter', 240: 'eighth', 120: '16th', 60: '32nd', 30: '64th' };
-export const DUR_PT = { 1920: 'Semibreve', 960: 'Mínima', 480: 'Semínima', 240: 'Colcheia', 120: 'Semicolcheia', 60: 'Fusa', 30: 'Semifusa' };
+export const BASES: number[] = [1920, 960, 480, 240, 120, 60, 30];
+export const DUR_VF: Record<number, string> = { 1920: 'w', 960: 'h', 480: 'q', 240: '8', 120: '16', 60: '32', 30: '64' };
+export const DUR_XML: Record<number, string> = { 1920: 'whole', 960: 'half', 480: 'quarter', 240: 'eighth', 120: '16th', 60: '32nd', 30: '64th' };
+export const DUR_PT: Record<number, string> = { 1920: 'Semibreve', 960: 'Mínima', 480: 'Semínima', 240: 'Colcheia', 120: 'Semicolcheia', 60: 'Fusa', 30: 'Semifusa' };
 // Atalhos do MuseScore: 1 = semifusa ... 7 = semibreve
-export const KEY_DUR = { 1: 30, 2: 60, 3: 120, 4: 240, 5: 480, 6: 960, 7: 1920 };
+export const KEY_DUR: Record<string, number> = { 1: 30, 2: 60, 3: 120, 4: 240, 5: 480, 6: 960, 7: 1920 };
 
 export const STEPS = 'CDEFGAB';
+const stepAt = (i: number) => STEPS[i] as Step;
 const SEMI = [0, 2, 4, 5, 7, 9, 11];
-export const STEP_PT = { C: 'Dó', D: 'Ré', E: 'Mi', F: 'Fá', G: 'Sol', A: 'Lá', B: 'Si' };
+export const STEP_PT: Record<string, string> = { C: 'Dó', D: 'Ré', E: 'Mi', F: 'Fá', G: 'Sol', A: 'Lá', B: 'Si' };
 
 let _uid = 1;
-export const uid = () => 'x' + Date.now().toString(36) + (_uid++).toString(36);
+export const uid = (): string => 'x' + Date.now().toString(36) + (_uid++).toString(36);
 
 // ---------- Durações ----------
-export function evLen(e) {
+export function evLen(e: Pick<NoteEvent, 'dur' | 'dots' | 'mr' | 'tup'>): number {
   if (e.mr) return e.dur; // pausa de compasso inteiro
   const base = e.dots === 1 ? e.dur * 1.5 : e.dots === 2 ? e.dur * 1.75 : e.dur;
   return e.tup ? (base * e.tup.of) / e.tup.n : base; // quiálteras
 }
-export const measureLen = (score) => score.timeNum * (1920 / score.timeDen);
+export const measureLen = (score: Pick<Score, 'timeNum' | 'timeDen'>): number => score.timeNum * (1920 / score.timeDen);
 
 // Divide um intervalo de ticks em figuras escrevíveis.
-export function decompose(len) {
-  const out = [];
+export function decompose(len: number): { dur: number; dots: number }[] {
+  const out: { dur: number; dots: number }[] = [];
   while (len >= 30) {
-    const b = BASES.find((x) => x <= len);
+    const b = BASES.find((x) => x <= len) as number;
     if (len >= b * 1.5 && b >= 60) { out.push({ dur: b, dots: 1 }); len -= b * 1.5; }
     else { out.push({ dur: b, dots: 0 }); len -= b; }
   }
   return out;
 }
 
-export function restsOf(len) {
+export function restsOf(len: number): NoteEvent[] {
   return decompose(len).map((d) => ({ rest: true, dur: d.dur, dots: d.dots, notes: [] }));
 }
 
-export const measureRest = (score) => ({ rest: true, mr: true, dur: measureLen(score), dots: 0, notes: [] });
+export const measureRest = (score: Pick<Score, 'timeNum' | 'timeDen'>): NoteEvent => ({ rest: true, mr: true, dur: measureLen(score), dots: 0, notes: [] });
 
 // ---------- Alturas ----------
-export const pitchMidi = (p) => (p.oct + 1) * 12 + SEMI[STEPS.indexOf(p.step)] + p.alter;
-export const diatonic = (p) => p.oct * 7 + STEPS.indexOf(p.step);
+export const pitchMidi = (p: Pitch): number => (p.oct + 1) * 12 + SEMI[STEPS.indexOf(p.step)] + p.alter;
+export const diatonic = (p: Pitch): number => p.oct * 7 + STEPS.indexOf(p.step);
 
-export function keyAlter(step, fifths) {
+export function keyAlter(step: string, fifths: number): number {
   if (fifths > 0) return 'FCGDAEB'.indexOf(step) < fifths ? 1 : 0;
   if (fifths < 0) return 'BEADGCF'.indexOf(step) < -fifths ? -1 : 0;
   return 0;
 }
 
-export function fromDiatonic(d, fifths) {
+export function fromDiatonic(d: number, fifths: number): Pitch {
   const oct = Math.floor(d / 7);
-  const step = STEPS[((d % 7) + 7) % 7];
+  const step = stepAt(((d % 7) + 7) % 7);
   return { step, oct, alter: keyAlter(step, fifths) };
 }
 
 // Escolhe a grafia de uma nota MIDI considerando a armadura.
-export function spell(midi, fifths, preferSharp = fifths >= 0) {
-  const cands = [];
+export function spell(midi: number, fifths: number, preferSharp = fifths >= 0): Pitch {
+  const cands: Pitch[] = [];
   for (let s = 0; s < 7; s++) {
     for (const oct of [Math.floor(midi / 12) - 2, Math.floor(midi / 12) - 1, Math.floor(midi / 12)]) {
       const nat = (oct + 1) * 12 + SEMI[s];
       const alter = midi - nat;
-      if (alter >= -1 && alter <= 1) cands.push({ step: STEPS[s], oct, alter });
+      if (alter >= -1 && alter <= 1) cands.push({ step: stepAt(s), oct, alter });
     }
   }
-  const score = (c) =>
+  const score = (c: Pitch) =>
     (c.alter === keyAlter(c.step, fifths) ? 0 : 10) + (c.alter === 0 ? 0 : 1) +
     (c.alter === 1 && !preferSharp ? 2 : 0) + (c.alter === -1 && preferSharp ? 2 : 0);
   cands.sort((a, b) => score(a) - score(b));
   return cands[0];
 }
 
-export function pitchName(p) {
+export function pitchName(p: Pitch): string {
   const acc = p.alter === 1 ? '♯' : p.alter === -1 ? '♭' : p.alter === 2 ? '𝄪' : p.alter === -2 ? '𝄫' : '';
   return `${STEP_PT[p.step]}${acc}${p.oct}`;
 }
 
-export const sortNotes = (notes) => notes.sort((a, b) => diatonic(a) - diatonic(b) || a.alter - b.alter);
+export const sortNotes = (notes: Pitch[]): Pitch[] => notes.sort((a, b) => diatonic(a) - diatonic(b) || a.alter - b.alter);
 
 // Altura "central" de cada clave, usada para escolher a oitava na primeira nota.
-export const CLEF_CENTER = { treble: 34 /* B4 */, treble8: 27 /* B3 */, bass: 22 /* D3 */, alto: 28 /* C4 */, tenor: 26 /* A3 */, percussion: 34 };
+export const CLEF_CENTER: Record<string, number> = { treble: 34 /* B4 */, treble8: 27 /* B3 */, bass: 22 /* D3 */, alto: 28 /* C4 */, tenor: 26 /* A3 */, percussion: 34 };
 
 // Nota pela letra, na oitava mais próxima da nota anterior (como o MuseScore).
-export function pitchFromLetter(letter, refDia, fifths) {
+export function pitchFromLetter(letter: string, refDia: number, fifths: number): Pitch {
   const s = STEPS.indexOf(letter);
-  let best = null;
+  let best: number | null = null;
   for (let oct = 0; oct <= 8; oct++) {
     const d = oct * 7 + s;
     if (!best || Math.abs(d - refDia) < Math.abs(best - refDia)) best = d;
   }
-  return fromDiatonic(best, fifths);
+  return fromDiatonic(best as number, fifths);
 }
 
 // ---------- Partitura ----------
-export function makePart(score, instId, name, abbr) {
+export function makePart(score: Pick<Score, 'parts' | 'initialMeasures' | 'timeNum' | 'timeDen'>, instId: string, name?: string, abbr?: string): Part {
   const inst = instById(instId);
   const n = score.parts.length ? score.parts[0].staves[0].measures.length : score.initialMeasures || 16;
   return {
     id: uid(), inst: inst.id, name: name || inst.name, abbr: abbr || inst.abbr,
     program: inst.program, sound: inst.sound, transpose: inst.transpose,
-    staves: inst.clefs.map((clef) => ({ clef, measures: Array.from({ length: n }, () => [measureRest(score)]) })),
+    staves: inst.clefs.map((clef): Staff => ({ clef, measures: Array.from({ length: n }, () => [measureRest(score)]) })),
   };
 }
 
-export function newScore(o) {
-  const score = {
+export function newScore(o: NewScoreOptions): Score {
+  const score: Score = {
     app: 'MVCriaPartitura', version: 2, id: uid(),
     title: o.title || 'Sem título', subtitle: o.subtitle || '', composer: o.composer || '', lyricist: o.lyricist || '',
     tempo: o.tempo || 100, timeNum: o.timeNum || 4, timeDen: o.timeDen || 4, keyFifths: o.keyFifths || 0,
@@ -121,8 +126,8 @@ export function newScore(o) {
 }
 
 // ---------- Propriedades por compasso (repetições, casas, saltos, tom, andamento, textos) ----------
-export function mprops(score, m) { return (score.mp && score.mp[m]) || {}; }
-export function setMprop(score, m, key, val) {
+export function mprops(score: Score, m: number): MeasureProps { return (score.mp && score.mp[m]) || {}; }
+export function setMprop<K extends keyof MeasureProps>(score: Score, m: number, key: K, val: MeasureProps[K] | undefined): void {
   score.mp = score.mp || [];
   while (score.mp.length <= m) score.mp.push({});
   score.mp[m] = score.mp[m] || {};
@@ -130,47 +135,48 @@ export function setMprop(score, m, key, val) {
   else score.mp[m][key] = val;
 }
 // Tom (real) vigente no compasso m
-export function keyAt(score, m) {
+export function keyAt(score: Score, m: number): number {
   for (let i = Math.min(m, (score.mp || []).length - 1); i >= 1; i--) {
     const p = score.mp[i];
-    if (p && p.key != null) return p.key;
+    if (p && p.key != null) return p.key as number;
   }
   return score.keyFifths;
 }
-export function tempoAt(score, m) {
+export function tempoAt(score: Score, m: number): number {
   for (let i = Math.min(m, (score.mp || []).length - 1); i >= 0; i--) {
     const p = score.mp[i];
-    if (p && p.bpm) return p.bpm;
+    if (p && p.bpm) return p.bpm as number;
   }
   return score.tempo;
 }
-export function clefAt(staff, m) {
+export function clefAt(staff: Staff, m: number): Clef {
   let c = staff.clef;
   if (staff.clefCh) for (let i = 0; i <= m; i++) if (staff.clefCh[i]) c = staff.clefCh[i];
   return c;
 }
 
 // Armadura escrita de um instrumento (transpositores têm armadura diferente da do tom real).
-export function staffFifths(score, part, m = 0) {
+export function staffFifths(score: Pick<Score, 'keyFifths'> & Partial<Score>, part: Pick<Part, 'transpose'>, m = 0): number {
   const k = ((-(part.transpose || 0) % 12) + 12) % 12;
   let shift = (k * 7) % 12;
   if (shift > 6) shift -= 12;
-  let f = keyAt(score, m) + shift;
+  let f = (score.mp ? keyAt(score as Score, m) : score.keyFifths) + shift;
   if (f > 7) f -= 12;
   if (f < -7) f += 12;
   return f;
 }
 
-export function staffList(score) {
-  const out = [];
+export interface StaffRef { p: number; s: number; part: Part; staff: Staff }
+export function staffList(score: Score): StaffRef[] {
+  const out: StaffRef[] = [];
   score.parts.forEach((part, p) => part.staves.forEach((staff, s) => out.push({ p, s, part, staff })));
   return out;
 }
-export const measureCount = (score) => (score.parts.length ? score.parts[0].staves[0].measures.length : 0);
+export const measureCount = (score: Score): number => (score.parts.length ? score.parts[0].staves[0].measures.length : 0);
 
 // ---------- Vozes ----------
 // Voz 0 = staff.measures; vozes 1..3 ficam em staff.voices[v] (compasso vazio = [] = voz ausente).
-export function track(staff, v = 0, create = false) {
+export function track(staff: Staff, v = 0, create = false): Track {
   if (!v) return staff;
   if (!staff.voices || !staff.voices[v]) {
     if (!create) return { measures: staff.measures.map(() => []), extra: true, ghost: true };
@@ -179,33 +185,34 @@ export function track(staff, v = 0, create = false) {
   }
   return { measures: staff.voices[v], extra: true };
 }
-export function voicesIn(staff, m) {
+export function voicesIn(staff: Staff, m: number): number[] {
   const out = [0];
   if (staff.voices) for (const v of [1, 2, 3]) if (staff.voices[v] && staff.voices[v][m] && staff.voices[v][m].length) out.push(v);
   return out;
 }
-function allTracks(staff) {
+function allTracks(staff: Staff): Measure[][] {
   const out = [staff.measures];
   if (staff.voices) for (const v of [1, 2, 3]) if (staff.voices[v]) out.push(staff.voices[v]);
   return out;
 }
 
-const r3 = (x) => Math.round(x * 1000) / 1000;
-export function eventsWithTicks(measure) {
+const r3 = (x: number) => Math.round(x * 1000) / 1000;
+export interface EvAt { ev: NoteEvent; i: number; t: number; len: number }
+export function eventsWithTicks(measure: Measure): EvAt[] {
   let t = 0;
-  return measure.map((ev, i) => { const r = { ev, i, t: r3(t), len: evLen(ev) }; t += r.len; return r; });
+  return measure.map((ev, i) => { const r: EvAt = { ev, i, t: r3(t), len: evLen(ev) }; t += r.len; return r; });
 }
-export function eventAt(measure, tick) {
+export function eventAt(measure: Measure | undefined, tick: number): EvAt | null {
   return eventsWithTicks(measure || []).find((x) => Math.abs(x.t - tick) < 0.01) || null;
 }
-export function eventCovering(measure, tick) {
+export function eventCovering(measure: Measure | undefined, tick: number): EvAt | null {
   return eventsWithTicks(measure || []).find((x) => tick >= x.t - 0.01 && tick < x.t + x.len - 0.01) || null;
 }
 
-const clone = (o) => JSON.parse(JSON.stringify(o));
+const clone = <T>(o: T): T => JSON.parse(JSON.stringify(o));
 
 // Se o compasso inteiro virou pausa: voz 1 usa pausa de compasso; vozes 2–4 somem.
-function normalizeMeasure(score, measure, extra = false) {
+function normalizeMeasure(score: Pick<Score, 'timeNum' | 'timeDen'>, measure: Measure, extra = false): Measure {
   if (measure.length && measure.every((e) => e.rest && !e.dyn && !e.harm && !e.text && !e.tup)) {
     if (extra) measure.splice(0, measure.length);
     else measure.splice(0, measure.length, measureRest(score));
@@ -214,8 +221,8 @@ function normalizeMeasure(score, measure, extra = false) {
 }
 
 // Quiálteras cortadas pela metade viram pausas (como no MuseScore).
-function dissolvePartialTuplets(measure, t, L) {
-  const groups = {};
+function dissolvePartialTuplets(measure: Measure, t: number, L: number): void {
+  const groups: Record<string, { s: number; e: number; idx: number[] }> = {};
   for (const x of eventsWithTicks(measure)) {
     if (!x.ev.tup) continue;
     const g = (groups[x.ev.tup.id] = groups[x.ev.tup.id] || { s: x.t, e: x.t + x.len, idx: [] });
@@ -233,10 +240,10 @@ function dissolvePartialTuplets(measure, t, L) {
 }
 
 // Troca o trecho [t, t+L) do compasso pelos eventos novos; o que sobrar vira pausa.
-export function replaceRange(score, measure, t, L, newEvs, extra = false) {
+export function replaceRange(score: Pick<Score, 'timeNum' | 'timeDen'>, measure: Measure, t: number, L: number, newEvs: NoteEvent[], extra = false): Measure {
   if (!measure.length) measure.push(measureRest(score));
   dissolvePartialTuplets(measure, t, L);
-  const before = [], after = [];
+  const before: NoteEvent[] = [], after: NoteEvent[] = [];
   for (const x of eventsWithTicks(measure)) {
     const s = x.t, e = x.t + x.len;
     if (e <= t + 0.01) { before.push(x.ev); continue; }
@@ -254,19 +261,19 @@ export function replaceRange(score, measure, t, L, newEvs, extra = false) {
 }
 
 // Desloca chaves numéricas de compasso (mudanças de clave etc.)
-function shiftKeys(obj, at, delta, delFrom = null, delTo = null) {
+function shiftKeys<T>(obj: Record<number, T> | undefined, at: number, delta: number, delFrom: number | null = null, delTo: number | null = null): Record<number, T> | undefined {
   if (!obj) return obj;
-  const out = {};
+  const out: Record<number, T> = {};
   for (const k in obj) {
     const m = +k;
-    if (delFrom != null && m >= delFrom && m <= delTo) continue;
+    if (delFrom != null && delTo != null && m >= delFrom && m <= delTo) continue;
     out[m >= at ? m + delta : m] = obj[k];
   }
   return out;
 }
-function shiftPos(p, at, delta) { if (p.m >= at) p.m += delta; }
+function shiftPos(p: Pos, at: number, delta: number) { if (p.m >= at) p.m += delta; }
 
-export function appendMeasures(score, n = 1, at = null) {
+export function appendMeasures(score: Score, n = 1, at: number | null = null): void {
   const nM = measureCount(score);
   for (const part of score.parts) for (const staff of part.staves) {
     for (const tr of allTracks(staff)) {
@@ -286,7 +293,7 @@ export function appendMeasures(score, n = 1, at = null) {
     for (const sp of score.spanners || []) { shiftPos(sp.a, at, n); shiftPos(sp.b, at, n); }
   }
 }
-export function deleteMeasures(score, from, to) {
+export function deleteMeasures(score: Score, from: number, to: number): boolean {
   const count = to - from + 1;
   if (measureCount(score) - count < 1) return false;
   for (const part of score.parts) for (const staff of part.staves) {
@@ -301,7 +308,7 @@ export function deleteMeasures(score, from, to) {
 
 // Escreve um evento a partir de (m, t), atravessando barras de compasso com ligaduras.
 // "staff" pode ser a pauta (voz 1) ou o retorno de track() para as outras vozes.
-export function writeAt(score, staff, m, t, ev) {
+export function writeAt(score: Score, staff: Track, m: number, t: number, ev: NoteEvent): Pos {
   const mlen = measureLen(score);
   let remaining = evLen(ev);
   const total = remaining;
@@ -310,7 +317,7 @@ export function writeAt(score, staff, m, t, ev) {
     while (staff.measures.length <= curM) appendMeasures(score, 1);
     if (!staff.measures[curM].length) staff.measures[curM].push(measureRest(score));
     const take = Math.min(mlen - curT, remaining);
-    let evs;
+    let evs: NoteEvent[];
     if (Math.abs(take - total) < 0.01) evs = [clone(ev)];
     else evs = decompose(Math.round(take)).map((d) => ({ ...clone(ev), dur: d.dur, dots: d.dots }));
     remaining -= take;
@@ -330,7 +337,7 @@ export function writeAt(score, staff, m, t, ev) {
 }
 
 // Muda a duração de um evento existente (encurtar = completa com pausas; alongar = sobrescreve os seguintes).
-export function changeDuration(score, staff, m, t, newDur, newDots) {
+export function changeDuration(score: Score, staff: Track, m: number, t: number, newDur: number, newDots: number): boolean {
   const x = eventAt(staff.measures[m], t);
   if (!x || x.ev.tup) return false;
   const ev = { ...clone(x.ev), dur: newDur, dots: newDots };
@@ -342,8 +349,8 @@ export function changeDuration(score, staff, m, t, newDur, newDots) {
 }
 
 // Cria uma quiáltera no lugar do evento (n notas no tempo de "of"): 3 = tercina, 5 = quintina…
-export const TUPLETS = { 2: 3, 3: 2, 4: 3, 5: 4, 6: 4 };
-export function createTuplet(score, staff, m, t, n, len = null) {
+export const TUPLETS: Record<number, number> = { 2: 3, 3: 2, 4: 3, 5: 4, 6: 4 };
+export function createTuplet(score: Score, staff: Track, m: number, t: number, n: number, len: number | null = null): boolean {
   while (staff.measures.length <= m) appendMeasures(score, 1);
   if (!staff.measures[m].length) staff.measures[m].push(measureRest(score));
   const x = len ? eventCovering(staff.measures[m], t) : eventAt(staff.measures[m], t);
@@ -354,7 +361,7 @@ export function createTuplet(score, staff, m, t, n, len = null) {
   const base = L / of;
   if (!BASES.includes(base)) return false;
   const id = uid();
-  const evs = [];
+  const evs: NoteEvent[] = [];
   for (let i = 0; i < n; i++) {
     const tup = { n, of, id };
     if (i === 0 && !x.ev.rest && !len) evs.push({ ...clone(x.ev), dur: base, dots: 0, tup, tie: false });
@@ -365,15 +372,15 @@ export function createTuplet(score, staff, m, t, n, len = null) {
 }
 
 // Reorganiza os compassos (ex.: depois de mudar a fórmula de compasso).
-export function rebar(score, oldMlen) {
+export function rebar(score: Score, oldMlen?: number): void {
   const mlen = measureLen(score);
   const oldN = measureCount(score);
   const totalTicks = oldN * (oldMlen || mlen);
   let maxM = Math.max(1, Math.ceil(totalTicks / mlen - 1e-9));
-  const jobs = [];
+  const jobs: { staff: Staff; vi: number; seq: NoteEvent[] }[] = [];
   for (const { staff } of staffList(score)) {
     allTracks(staff).forEach((tr, vi) => {
-      const seq = [];
+      const seq: NoteEvent[] = [];
       for (const meas of tr) {
         if (!meas.length) { seq.push(...restsOf(oldMlen || mlen)); continue; }
         for (const ev of meas) {
@@ -393,7 +400,7 @@ export function rebar(score, oldMlen) {
     if (staff.clefCh && oldMlen) staff.clefCh = Object.fromEntries(Object.entries(staff.clefCh).map(([k, c]) => [Math.floor((+k * oldMlen) / mlen), c]));
   }
   for (const { staff, vi, seq } of jobs) {
-    const tr = vi === 0 ? staff : { measures: staff.voices[Object.keys(staff.voices)[vi - 1]], extra: true };
+    const tr: Track = vi === 0 ? staff : { measures: staff.voices![+Object.keys(staff.voices!)[vi - 1]], extra: true };
     let m = 0, t = 0;
     for (const e of seq) {
       const pos = writeAt(score, tr, m, t, e);
@@ -408,8 +415,8 @@ export function rebar(score, oldMlen) {
   }
   // propriedades e linhas: convertidas pela posição absoluta
   if (oldMlen) {
-    const conv = (p) => { const abs = p.m * oldMlen + p.t; return { m: Math.floor(abs / mlen), t: 0 }; };
-    const mp = [];
+    const conv = (p: Pos): Pos => { const abs = p.m * oldMlen + p.t; return { m: Math.floor(abs / mlen), t: 0 }; };
+    const mp: MeasureProps[] = [];
     (score.mp || []).forEach((p, m) => { const nm = Math.floor((m * oldMlen) / mlen); if (p && Object.keys(p).length) mp[nm] = { ...(mp[nm] || {}), ...p }; });
     score.mp = Array.from({ length: n }, (_, i) => mp[i] || {});
     score.spanners = (score.spanners || []).map((sp) => ({ ...sp, a: conv(sp.a), b: conv(sp.b) }));
@@ -417,9 +424,9 @@ export function rebar(score, oldMlen) {
 }
 
 // Garante que cada compasso some exatamente o tamanho certo (usado na importação).
-export function fitMeasure(score, events, extra = false) {
+export function fitMeasure(score: Pick<Score, 'timeNum' | 'timeDen'>, events: NoteEvent[], extra = false): Measure {
   const mlen = measureLen(score);
-  const out = [];
+  const out: NoteEvent[] = [];
   let t = 0;
   for (const e of events) {
     const l = evLen(e);
@@ -431,7 +438,7 @@ export function fitMeasure(score, events, extra = false) {
     }
   }
   // quiálteras incompletas viram notas normais
-  const ids = {};
+  const ids: Record<string, number> = {};
   out.forEach((e) => { if (e.tup) ids[e.tup.id] = (ids[e.tup.id] || 0) + (e.dots === 1 ? e.dur * 1.5 : e.dots === 2 ? e.dur * 1.75 : e.dur); });
   out.forEach((e) => { if (e.tup && Math.abs(((ids[e.tup.id] * e.tup.of) / e.tup.n) % 30) > 0.01) delete e.tup; });
   const total = out.reduce((a, e) => a + evLen(e), 0);
@@ -439,14 +446,14 @@ export function fitMeasure(score, events, extra = false) {
   return normalizeMeasure(score, out, extra);
 }
 
-export function transposeEvent(ev, semis, fifths) {
+export function transposeEvent(ev: NoteEvent, semis: number, fifths: number): void {
   for (const n of ev.notes) Object.assign(n, spell(pitchMidi(n) + semis, fifths, semis > 0));
   sortNotes(ev.notes);
   for (const gr of ev.grace || []) for (const n of gr.notes) Object.assign(n, spell(pitchMidi(n) + semis, fifths, semis > 0));
 }
 
 // Atualiza partituras salvas em versões antigas
-export function upgrade(score) {
+export function upgrade(score: Score): Score {
   score.mp = score.mp || [];
   score.spanners = score.spanners || [];
   return score;

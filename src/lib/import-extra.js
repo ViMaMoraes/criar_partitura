@@ -2,8 +2,8 @@
 import {
   newScore, makePart, fitMeasure, measureRest, measureLen, sortNotes, spell, staffFifths, decompose, writeAt, uid,
   setMprop, staffList, track, eventCovering, restsOf, evLen,
-} from './model.js';
-import { INSTRUMENTS, instById } from './instruments.js';
+} from './model';
+import { INSTRUMENTS, instById } from './instruments';
 
 const SEMI = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 const TYPE_TICKS = { whole: 1920, half: 960, quarter: 480, eighth: 240, '16th': 120, '32nd': 60, '64th': 30, '128th': 30, breve: 1920, long: 1920 };

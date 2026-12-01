@@ -2,9 +2,9 @@
 import {
   DUR_XML, evLen, measureLen, newScore, makePart, fitMeasure, measureRest, sortNotes, uid, BASES, staffFifths,
   staffList, voicesIn, eventsWithTicks, eventCovering, mprops, setMprop, keyAt, track,
-} from './model.js';
+} from './model';
 import { fromMSCX, fromMIDI } from './import-extra.js';
-import { INSTRUMENTS } from './instruments.js';
+import { INSTRUMENTS } from './instruments';
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const CLEF_XML = {

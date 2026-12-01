@@ -58,40 +58,47 @@ Com um teclado Bluetooth (como o Book Cover Keyboard) todos os atalhos do MuseSc
 - No computador (Chrome/Edge), o primeiro "Salvar" pergunta onde gravar e os próximos (Ctrl+S) gravam no mesmo arquivo.
 - No Android cada salvamento cria um arquivo novo no Drive (o Android não deixa um site gravar por cima de um arquivo do Drive).
 
-## Rodar no computador
+## Rodar no computador (desenvolvimento)
 
-Não precisa instalar nada: só servir a pasta.
+O projeto usa **Vite + Svelte 5 + TypeScript**. Precisa do Node.js 20 ou mais novo.
 
 ```bash
-cd public
-python3 -m http.server 8000
-# abra http://localhost:8000
+npm install
+npm run dev      # abre em http://localhost:5173 e recarrega ao salvar
+npm run build    # gera a versão final em dist/
+npm run check    # verifica os tipos (TypeScript + Svelte)
 ```
 
 ## Publicar (Cloudflare)
 
-O site fica todo na pasta `public/` e o arquivo `wrangler.jsonc` diz ao Cloudflare para publicar só ela.
+O `wrangler.jsonc` já diz ao Cloudflare para rodar o build (`npm run build`) e publicar a pasta `dist/`.
 
 No Cloudflare: **Workers & Pages → Create → Import a repository → criar_partitura**, com:
 
-- **Build command:** (vazio)
+- **Build command:** (vazio, o wrangler já roda o build)
 - **Deploy command:** `npx wrangler deploy`
 
-Cada envio ao GitHub publica a nova versão automaticamente. O endereço fica em `https://criar-partitura.<sua-conta>.workers.dev`.
+Cada envio ao GitHub publica a nova versão automaticamente.
 
 ## Estrutura
 
 | Arquivo | O que faz |
 |---|---|
-| `public/index.html`, `public/css/app.css` | Interface (barra de notas, menus, diálogos, piano) |
-| `public/js/app.js` | Editor: modos, atalhos, toque/caneta, comandos |
-| `public/js/model.js` | Modelo da partitura e operações de edição |
-| `public/js/render.js` | Desenho da partitura (VexFlow) e mapa de toque |
-| `public/js/audio.js` | Sintetizador e reprodução |
-| `public/js/io.js` | MusicXML, exportação MIDI, projeto |
-| `public/js/import-extra.js` | Importação de MuseScore (.mscz/.mscx) e MIDI |
-| `public/js/instruments.js` | Catálogo de instrumentos e modelos |
-| `public/sw.js`, `public/manifest.webmanifest`, `public/icons/` | App instalável e modo offline |
+| `src/App.svelte` | Alterna entre a tela inicial e o editor |
+| `src/home/Home.svelte` | Tela inicial: suas partituras com miniaturas, nova, abrir arquivo |
+| `src/home/NewScoreWizard.svelte` | Assistente "Nova partitura" (instrumentos + informações); também edita os instrumentos |
+| `src/editor.js`, `src/editor.html`, `src/app.css` | Editor: barra de notas, paletas, menus, piano, atalhos |
+| `src/lib/types.ts` | Tipos da partitura (TypeScript) |
+| `src/lib/model.ts` | Modelo da partitura e operações de edição (TypeScript) |
+| `src/lib/instruments.ts` | Catálogo de instrumentos e modelos (TypeScript) |
+| `src/lib/storage.ts`, `src/lib/thumbs.ts` | Armazenamento no aparelho e miniaturas (TypeScript) |
+| `src/lib/render.js` | Desenho da partitura (VexFlow) e mapa de toque |
+| `src/lib/audio.js` | Sintetizador e reprodução |
+| `src/lib/io.js`, `src/lib/import-extra.js` | MusicXML, MuseScore, MIDI, projeto |
+| `src/sw-template.js`, `vite.config.ts` | Modo offline (o service worker é gerado no build) |
+| `public/` | Ícones, manifesto do app instalável e licenças |
+
+O editor, o desenho, o som e a importação ainda estão em JavaScript e vão sendo convertidos para TypeScript/Svelte por partes.
 
 ## Próximos passos (roteiro)
 
@@ -106,4 +113,4 @@ Cada envio ao GitHub publica a nova versão automaticamente. O endereço fica em
 ## Licenças
 
 - Código do MVCriaPartitura: escolha do autor. Ele **não usa código do MuseScore**, então não fica preso à GPL do MuseScore.
-- [VexFlow](https://github.com/0xfe/vexflow) 4.2.5 (desenho das partituras): licença MIT, veja `public/vendor/VEXFLOW-LICENSE`.
+- [VexFlow](https://github.com/0xfe/vexflow) 4.2.5 (desenho das partituras): licença MIT, veja `public/licenses/VEXFLOW-LICENSE.txt`.

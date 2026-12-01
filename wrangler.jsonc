@@ -1,9 +1,12 @@
 // Configuração do Cloudflare (Workers com arquivos estáticos).
-// O app é só HTML/CSS/JS: não há build. Só a pasta "public" vai para o site.
+// O "npx wrangler deploy" roda o build (Vite) e publica a pasta "dist".
 {
   "name": "criar-partitura",
   "compatibility_date": "2025-11-01",
+  "build": {
+    "command": "npm run build"
+  },
   "assets": {
-    "directory": "./public"
+    "directory": "./dist"
   }
 }

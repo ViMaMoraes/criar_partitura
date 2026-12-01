@@ -1,9 +1,14 @@
 // MVCriaPartitura — editor (modo de entrada de notas no estilo MuseScore).
-import * as M from './model.js';
-import { renderScore, hitTest, pitchFromY, drawCursor, drawShadow, drawPlayhead, findBox, VOICE_COLORS } from './render.js';
-import { playTone, Player, buildTimeline, ensureAudio } from './audio.js';
-import { toMusicXML, importFile, toMIDI, download, safeName } from './io.js';
-import { INSTRUMENTS, FAMILIES, TEMPLATES, instById } from './instruments.js';
+import * as M from './lib/model';
+import { renderScore, hitTest, pitchFromY, drawCursor, drawShadow, drawPlayhead, findBox, VOICE_COLORS } from './lib/render.js';
+import { playTone, Player, buildTimeline, ensureAudio } from './lib/audio.js';
+import { toMusicXML, importFile, toMIDI, download, safeName } from './lib/io.js';
+import { instById } from './lib/instruments';
+import { store, saveScore, restoreBackup, setThumb } from './lib/storage';
+import { makeThumb } from './lib/thumbs';
+
+// Ligações com a interface nova (tela inicial, assistente, seletor de instrumentos)
+const hooks = { home() {}, newScore() {}, instruments(_list, _apply) {}, showEditor() {} };
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -23,10 +28,7 @@ const S = {
   view: null, // null = grade; número = índice da parte
 };
 const player = new Player();
-const store = {
-  get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
-  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } },
-};
+
 
 // ---------- utilidades ----------
 function toast(msg, ms = 2200) {
@@ -92,12 +94,19 @@ function fixPositions() {
 // ---------- salvar automaticamente ----------
 let saveTimer = null;
 function changed() { scheduleRender(); clearTimeout(saveTimer); saveTimer = setTimeout(autosave, 700); }
+let thumbDirty = true;
 function autosave() {
-  const lib = store.get('mvcp-lib', {});
-  lib[S.score.id] = { title: S.score.title, composer: S.score.composer, updated: Date.now() };
-  const ok = store.set('mvcp-score-' + S.score.id, S.score) && store.set('mvcp-lib', lib);
-  store.set('mvcp-current', S.score.id);
-  if (!ok) toast('Sem espaço para salvar no aparelho. Use Arquivo → Salvar projeto.');
+  if (!S.score) return;
+  const ok = saveScore(S.score);
+  thumbDirty = true;
+  if (!ok) toast('Sem espaço para salvar no aparelho. Use Arquivo → Salvar no Drive.');
+}
+// Salva agora e atualiza a miniatura da tela inicial
+function flush() {
+  clearTimeout(saveTimer);
+  if (!S.score) return;
+  autosave();
+  if (thumbDirty) { try { setThumb(S.score.id, makeThumb(S.score)); } catch (e) { /* miniatura é opcional */ } thumbDirty = false; }
 }
 function loadScore(score, msg, keepHandle = false) {
   clearTimeout(S.welcome);
@@ -913,22 +922,13 @@ async function openFile(file, handle = null) {
     const s = await importFile(file);
     if (s.backup) {
       // backup completo: restaura todas as partituras neste aparelho
-      const lib = store.get('mvcp-lib', {});
-      let n = 0;
-      for (const sc of s.scores || []) {
-        if (!sc || !sc.parts) continue;
-        sc.id = sc.id || M.uid();
-        store.set('mvcp-score-' + sc.id, sc);
-        lib[sc.id] = { title: sc.title, composer: sc.composer, updated: Date.now() };
-        n++;
-      }
-      store.set('mvcp-lib', lib);
-      toast(`Backup restaurado: ${n} partitura(s). Veja em "Minhas partituras".`, 4000);
-      openLibrary();
+      const n = restoreBackup(s.scores || [], M.uid);
+      hooks.home({ toast: `Backup restaurado: ${n} partitura(s).` });
       return;
     }
     S.fileHandle = handle && /\.mvcp$/i.test(file.name) ? handle : null;
     const note = s.importNote; delete s.importNote;
+    hooks.showEditor();
     loadScore(s, `Aberto: ${s.title} — ${s.parts.length} instrumento(s)${note ? '. ' + note : ''}`, true);
   } catch (e) {
     console.error(e);
@@ -953,6 +953,7 @@ function openPrint() {
 // Monta as páginas (grade e/ou partes) e abre a impressão do navegador.
 function printScore(which) {
   const area = $('#printArea');
+  if (area.parentElement !== document.body) document.body.appendChild(area);
   area.innerHTML = '';
   for (const v of which) {
     const tmp = document.createElement('div');
@@ -995,82 +996,22 @@ function fillSelects() {
   $$('.timeSelect').forEach((s) => { s.innerHTML = TIME_OPTS.map((t) => `<option>${t}</option>`).join(''); });
 }
 
-let tplChoice = 'piano';
-function openNew() {
-  const list = $('#tplList');
-  list.innerHTML = '';
-  TEMPLATES.forEach((t) => {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'tpl' + (t.id === tplChoice ? ' on' : '');
-    const names = t.parts.map((p) => (Array.isArray(p) ? p[1] : instById(p).name));
-    b.innerHTML = `<b>${t.name}</b><small>${names.join(', ')}</small>`;
-    b.onclick = () => { tplChoice = t.id; $$('.tpl', list).forEach((x) => x.classList.remove('on')); b.classList.add('on'); };
-    list.appendChild(b);
-  });
-  const f = $('#dlgNew form');
-  f.key.value = '0'; f.time.value = '4/4';
-  $('#dlgNew').showModal();
-}
-$('#dlgNew').addEventListener('close', () => {
-  if ($('#dlgNew').returnValue !== 'ok') return;
-  const f = $('#dlgNew form');
-  const [tn, td] = f.time.value.split('/').map(Number);
-  const tpl = TEMPLATES.find((t) => t.id === tplChoice);
-  const score = M.newScore({
-    title: f.title.value.trim(), subtitle: f.subtitle.value.trim(), composer: f.composer.value.trim(), lyricist: f.lyricist.value.trim(),
-    keyFifths: +f.key.value, timeNum: tn, timeDen: td, tempo: Math.max(20, Math.min(400, +f.tempo.value || 100)),
-    measures: Math.max(1, Math.min(999, +f.measures.value || 16)), parts: tpl.parts,
-  });
-  loadScore(score, 'Partitura criada. Toque em "Notas" (ou N) para escrever.');
-  if (tplChoice === 'vazio') openInstruments();
-});
-
-let instDraft = [];
+// Instrumentos: abre o seletor novo (tela do assistente) com a lista atual
 function openInstruments() {
-  instDraft = S.score.parts.map((p) => ({ ref: p, inst: p.inst, name: p.name, abbr: p.abbr }));
-  const cat = $('#instCatalog');
-  cat.innerHTML = '';
-  FAMILIES.forEach((f) => {
-    const h = document.createElement('h4'); h.textContent = f.name; cat.appendChild(h);
-    INSTRUMENTS.filter((i) => i.family === f.id).forEach((i) => {
-      const row = document.createElement('div');
-      row.className = 'inst-row';
-      row.innerHTML = `<span>${i.name}</span><button type="button" class="btn">Adicionar</button>`;
-      row.querySelector('button').onclick = () => { instDraft.push({ ref: null, inst: i.id, name: i.name, abbr: i.abbr }); drawInstCurrent(); };
-      cat.appendChild(row);
-    });
-  });
-  drawInstCurrent();
-  $('#dlgInst').showModal();
+  const list = S.score.parts.map((p) => ({ ref: p.id, inst: p.inst, name: p.name }));
+  hooks.instruments(list, applyInstruments);
 }
-function drawInstCurrent() {
-  const cur = $('#instCurrent');
-  cur.innerHTML = '';
-  instDraft.forEach((d, i) => {
-    const row = document.createElement('div');
-    row.className = 'inst-row';
-    row.innerHTML = `<input value="" aria-label="Nome"><button type="button" class="btn" title="Subir">↑</button><button type="button" class="btn" title="Descer">↓</button><button type="button" class="btn" title="Remover">✕</button>`;
-    const [inp, up, down, del] = row.children;
-    inp.value = d.name;
-    inp.oninput = () => { d.name = inp.value; };
-    up.onclick = () => { if (i > 0) { [instDraft[i - 1], instDraft[i]] = [instDraft[i], instDraft[i - 1]]; drawInstCurrent(); } };
-    down.onclick = () => { if (i < instDraft.length - 1) { [instDraft[i + 1], instDraft[i]] = [instDraft[i], instDraft[i + 1]]; drawInstCurrent(); } };
-    del.onclick = () => { instDraft.splice(i, 1); drawInstCurrent(); };
-    cur.appendChild(row);
-  });
-  if (!instDraft.length) cur.innerHTML = '<p class="hint" style="padding:8px">Adicione pelo menos um instrumento.</p>';
-}
-$('#dlgInst').addEventListener('close', () => {
-  if ($('#dlgInst').returnValue !== 'ok') return;
-  if (!instDraft.length) return toast('A partitura precisa de pelo menos um instrumento');
+// Aplica a lista vinda do seletor: [{ ref?: id da parte existente, inst, name }]
+function applyInstruments(list) {
+  if (!list.length) return toast('A partitura precisa de pelo menos um instrumento');
   edit(() => {
     // mantém as linhas (ligaduras etc.) das pautas que continuam
     const oldG = {};
     let g = 0;
     S.score.parts.forEach((p) => p.staves.forEach((st, si) => { oldG[g++] = { p, si }; }));
-    const parts = instDraft.map((d) => {
-      if (d.ref) { d.ref.name = d.name || d.ref.name; return d.ref; }
+    const byId = Object.fromEntries(S.score.parts.map((p) => [p.id, p]));
+    const parts = list.map((d) => {
+      if (d.ref && byId[d.ref]) { const p = byId[d.ref]; p.name = d.name || p.name; return p; }
       const p = M.makePart(S.score, d.inst, d.name);
       if (d.name !== instById(d.inst).name) p.abbr = d.name.slice(0, 5) + '.';
       return p;
@@ -1085,8 +1026,8 @@ $('#dlgInst').addEventListener('close', () => {
     }).filter(Boolean);
     S.score.parts = parts;
   });
-  S.sel = null; S.last = null; S.range = null; S.selSpanner = null; S.cur = { g: 0, v: 0, m: 0, t: 0 };
-});
+  S.sel = null; S.last = null; S.range = null; S.selSpanner = null; S.cur = { g: 0, v: 0, m: 0, t: 0 }; S.view = null;
+}
 
 function openProps() {
   const f = $('#dlgProps form');
@@ -1098,6 +1039,7 @@ function openProps() {
   f.tempo.value = S.score.tempo;
   $('#dlgProps').showModal();
 }
+function bindDialogs() {
 $('#dlgProps').addEventListener('close', () => {
   if ($('#dlgProps').returnValue !== 'ok') return;
   const f = $('#dlgProps form');
@@ -1111,33 +1053,6 @@ $('#dlgProps').addEventListener('close', () => {
   });
   S.sel = null; S.last = null; S.range = null; S.selSpanner = null; S.cur = { g: 0, v: 0, m: 0, t: 0 };
 });
-
-function openLibrary() {
-  const lib = store.get('mvcp-lib', {});
-  const list = $('#libList');
-  list.innerHTML = '';
-  const ids = Object.keys(lib).sort((a, b) => lib[b].updated - lib[a].updated);
-  if (!ids.length) list.innerHTML = '<p class="hint">Nenhuma partitura salva ainda.</p>';
-  ids.forEach((id) => {
-    const it = lib[id];
-    const row = document.createElement('div');
-    row.className = 'lib-item';
-    row.innerHTML = `<div class="info"><b></b><small></small></div><button type="button" class="btn primary">Abrir</button><button type="button" class="btn">Duplicar</button><button type="button" class="btn">Excluir</button>`;
-    row.querySelector('b').textContent = (it.title || 'Sem título') + (id === S.score.id ? ' (aberta)' : '');
-    row.querySelector('small').textContent = `${it.composer ? it.composer + ' · ' : ''}${new Date(it.updated).toLocaleString('pt-BR')}`;
-    const [open, dup, del] = row.querySelectorAll('button');
-    open.onclick = () => { const s = store.get('mvcp-score-' + id, null); if (s) { $('#dlgLib').close(); loadScore(s, `Aberto: ${s.title}`); } };
-    dup.onclick = () => { const s = store.get('mvcp-score-' + id, null); if (s) { s.id = M.uid(); s.title += ' (cópia)'; $('#dlgLib').close(); loadScore(s, 'Cópia criada'); } };
-    del.onclick = () => {
-      if (!confirm(`Excluir "${it.title}" deste aparelho?`)) return;
-      delete lib[id]; store.set('mvcp-lib', lib);
-      try { localStorage.removeItem('mvcp-score-' + id); } catch { /* noop */ }
-      if (id === S.score.id) loadScore(M.newScore({ title: 'Minha partitura', parts: ['piano'] }));
-      openLibrary();
-    };
-    list.appendChild(row);
-  });
-  if (!$('#dlgLib').open) $('#dlgLib').showModal();
 }
 
 // ---------- paletas (como no MuseScore) ----------
@@ -1207,7 +1122,7 @@ function runPalette(id) {
 
 // ---------- comandos ----------
 const CMD = {
-  new: openNew, library: openLibrary, instruments: openInstruments, props: openProps,
+  new: () => { flush(); hooks.newScore(); }, library: () => goHome(), home: () => goHome(), instruments: openInstruments, props: openProps,
   open: async () => {
     // computador: abre guardando o "caminho" do arquivo para salvar por cima depois
     if (window.showOpenFilePicker && !isAndroid) {
@@ -1459,6 +1374,9 @@ function touchDist(t) { return Math.hypot(t[0].clientX - t[1].clientX, t[0].clie
 
 const LETTERS = 'ABCDEFG';
 function onKey(e) {
+  // só quando o editor está na tela
+  const wrap = $('#scoreWrap');
+  if (!wrap || wrap.offsetParent === null || document.querySelector('.wiz-backdrop')) return;
   if (document.querySelector('dialog[open]')) return;
   const tag = (e.target.tagName || '').toLowerCase();
   if (tag === 'input' || tag === 'select' || tag === 'textarea') return;
@@ -1679,8 +1597,8 @@ function bind() {
 }
 
 // Arquivo recebido pelo menu "Compartilhar / Enviar uma cópia" do Android (ex.: do app do Drive)
-async function openShared() {
-  if (!/[?&]shared=1/.test(location.search) || !('caches' in window)) return;
+export async function openShared() {
+  if (!/[?&]shared=1/.test(location.search) || !('caches' in window)) return false;
   history.replaceState(null, '', location.pathname);
   try {
     const cache = await caches.open('mvcp-share');
@@ -1689,8 +1607,15 @@ async function openShared() {
     const name = decodeURIComponent(r.headers.get('x-name') || 'partitura.mvcp');
     const file = new File([await r.blob()], name);
     await cache.delete('shared-file');
-    openFile(file);
-  } catch (e) { toast('Não foi possível abrir o arquivo recebido'); }
+    await openFile(file);
+    return true;
+  } catch (e) { toast('Não foi possível abrir o arquivo recebido'); return false; }
+}
+
+function goHome() {
+  stopPlay();
+  flush();
+  hooks.home();
 }
 
 // ---------- início ----------
@@ -1707,26 +1632,41 @@ function demoScore() {
   return s;
 }
 
-function init() {
-  if (!window.Vex) { document.body.innerHTML = '<p style="padding:20px">Não foi possível carregar o desenho de partituras.</p>'; return; }
+let started = false;
+// Monta o editor dentro da interface nova. Chamado uma vez, depois que o HTML do editor está na página.
+export function initEditor(h) {
+  Object.assign(hooks, h);
+  if (started) return;
+  started = true;
   fillSelects();
   buildToolbar();
   buildPalettes();
+  bindDialogs();
   S.zoom = store.get('mvcp-zoom', window.innerWidth < 760 ? 0.8 : 1);
   if (store.get('mvcp-piano', false)) $('#piano').hidden = false;
   if (store.get('mvcp-pal', window.innerWidth >= 1000)) $('#palettePanel').hidden = false;
   buildPiano();
   bind();
-  const cur = store.get('mvcp-current', null);
-  const saved = cur ? store.get('mvcp-score-' + cur, null) : null;
-  S.score = M.upgrade(saved && saved.parts ? saved : demoScore());
-  changed();
-  if (!saved) S.welcome = setTimeout(() => toast('Bem-vindo! Toque em "Notas" e depois na pauta para escrever.', 4000), 400);
-
-  openShared();
-  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-    navigator.serviceWorker.register('sw.js').catch(() => { /* sem modo offline */ });
-  }
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && S.score) flush(); });
+  window.MVCP = S; // útil para depuração
 }
-window.MVCP = S; // útil para depuração
-init();
+
+/** Abre uma partitura no editor. */
+export function openScore(score, msg) {
+  hooks.showEditor();
+  loadScore(score, msg);
+  setTimeout(scheduleRender, 30);
+}
+/** Cria e abre uma partitura nova a partir das opções do assistente. */
+export function createScore(opts) {
+  const score = M.newScore(opts);
+  openScore(score, 'Partitura criada. Toque em "Notas" (ou N) para escrever.');
+  flush();
+  return score;
+}
+export function openFileInEditor(file, handle) { return openFile(file, handle); }
+export function saveAll() { flush(); }
+export function currentScoreId() { return S.score && S.score.id; }
+export function relayout() { scheduleRender(); }
+export { demoScore };
+export { playOrder } from './lib/audio.js';

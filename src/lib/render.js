@@ -2,9 +2,10 @@
 import {
   DUR_VF, measureLen, keyAlter, staffList, measureCount, diatonic, fromDiatonic, eventsWithTicks, staffFifths,
   voicesIn, clefAt, mprops,
-} from './model.js';
+} from './model';
 
-const VF = () => window.Vex.Flow;
+import Vex from 'vexflow';
+const VF = () => Vex.Flow;
 const KEY_NAMES = ['Cb', 'Gb', 'Db', 'Ab', 'Eb', 'Bb', 'F', 'C', 'G', 'D', 'A', 'E', 'B', 'F#', 'C#'];
 const REST_KEY = { treble: 'b/4', treble8: 'b/4', bass: 'd/3', alto: 'c/4', tenor: 'a/3', percussion: 'b/4' };
 const REST_UP = { treble: 'e/5', treble8: 'e/5', bass: 'g/3', alto: 'f/4', tenor: 'd/4', percussion: 'e/5' };
