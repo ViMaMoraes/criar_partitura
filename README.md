@@ -76,7 +76,6 @@ Em **Settings → Pages**, escolha *Deploy from a branch*, selecione o branch e 
 - Mudança de tonalidade/compasso no meio da peça
 - Tablatura para violão/guitarra e percussão de altura indefinida (bateria)
 - Som mais realista (SoundFont)
-- Extração de partes individuais
 - Reconhecimento de escrita à mão com a S Pen
 - Importar PDF / foto de partitura (OMR)
 
