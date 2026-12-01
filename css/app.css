@@ -74,6 +74,15 @@ button, select, input { font: inherit; color: inherit; }
 .menu small { color: var(--muted); }
 .menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
 
+select.view-select { max-width: 190px; padding: 0 10px; appearance: auto; }
+select.view-select option { color: #111; background: #fff; }
+.print-list { display: flex; flex-direction: column; gap: 4px; max-height: 50vh; overflow: auto; }
+.print-list label { flex-direction: row; align-items: center; gap: 10px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; color: var(--text); font-size: 15px; }
+.print-list input { width: 22px; height: 22px; min-height: 0; }
+.print-quick { display: flex; gap: 8px; margin-top: 10px; }
+#printArea .print-doc { page-break-before: always; break-before: page; }
+#printArea .print-doc:first-child { page-break-before: auto; break-before: auto; }
+
 /* ---------- barra de notas ---------- */
 .notebar {
   display: flex; align-items: center; gap: 4px; padding: 6px 8px; background: var(--panel);

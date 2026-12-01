@@ -119,6 +119,17 @@ export function newScore(o) {
   return score;
 }
 
+// Armadura escrita de um instrumento (transpositores têm armadura diferente da do tom real).
+export function staffFifths(score, part) {
+  const k = ((-(part.transpose || 0) % 12) + 12) % 12;
+  let shift = (k * 7) % 12;
+  if (shift > 6) shift -= 12;
+  let f = score.keyFifths + shift;
+  if (f > 7) f -= 12;
+  if (f < -7) f += 12;
+  return f;
+}
+
 export function staffList(score) {
   const out = [];
   score.parts.forEach((part, p) => part.staves.forEach((staff, s) => out.push({ p, s, part, staff })));

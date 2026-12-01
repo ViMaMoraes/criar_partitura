@@ -1,8 +1,8 @@
 // Service worker: guarda o app no aparelho para funcionar sem internet.
-const CACHE = 'mvcp-v1';
+const CACHE = 'mvcp-v2';
 const FILES = [
   './', 'index.html', 'css/app.css', 'manifest.webmanifest',
-  'js/app.js', 'js/model.js', 'js/render.js', 'js/audio.js', 'js/io.js', 'js/instruments.js',
+  'js/app.js', 'js/model.js', 'js/render.js', 'js/audio.js', 'js/io.js', 'js/import-extra.js', 'js/instruments.js',
   'vendor/vexflow-4.2.5.js', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
 ];
 self.addEventListener('install', (e) => {

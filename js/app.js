@@ -18,6 +18,7 @@ const S = {
   dur: 480, dots: 0, alter: null, chord: false,
   zoom: 1, layout: null, clip: null,
   pianoBase: 48,
+  view: null, // null = grade; número = índice da parte
 };
 const player = new Player();
 const store = {
@@ -35,6 +36,7 @@ const staves = () => M.staffList(S.score);
 const staffOf = (g) => staves()[g]?.staff;
 const partOf = (g) => staves()[g]?.part;
 const mlen = () => M.measureLen(S.score);
+const kf = (g) => M.staffFifths(S.score, partOf(g) || { transpose: 0 }); // armadura escrita da pauta
 const nMeasures = () => M.measureCount(S.score);
 const getEv = (pos) => (pos && staffOf(pos.g) && staffOf(pos.g).measures[pos.m] ? M.eventAt(staffOf(pos.g).measures[pos.m], pos.t)?.ev || null : null);
 
@@ -93,11 +95,13 @@ function autosave() {
   if (!ok) toast('Sem espaço para salvar no aparelho. Use Arquivo → Salvar projeto.');
 }
 function loadScore(score, msg) {
+  clearTimeout(S.welcome);
   player.stop();
   S.score = score;
   if (!S.score.id) S.score.id = M.uid();
   S.undo = []; S.redo = []; S.sel = null; S.last = null; S.range = null;
   S.cur = { g: 0, m: 0, t: 0 };
+  S.view = null;
   setMode('normal');
   changed();
   if (msg) toast(msg);
@@ -110,7 +114,8 @@ function renderNow() {
   const wrap = $('#scoreWrap');
   const width = wrap.clientWidth - (window.innerWidth < 760 ? 12 : 32);
   try {
-    S.layout = renderScore($('#score'), S.score, { zoom: S.zoom, width, sel: S.mode === 'normal' ? S.sel : (S.last ? { ...S.last } : null), range: S.range });
+    if (S.view != null && !S.score.parts[S.view]) S.view = null;
+    S.layout = renderScore($('#score'), S.score, { zoom: S.zoom, width, sel: S.mode === 'normal' ? S.sel : (S.last ? { ...S.last } : null), range: S.range, only: S.view, multiRest: S.view != null });
   } catch (e) {
     console.error(e);
     toast('Erro ao desenhar: ' + e.message, 4000);
@@ -211,7 +216,7 @@ function enterRest() {
 
 function letter(L, shift) {
   const g = S.cur.g;
-  const fifths = S.score.keyFifths;
+  const fifths = kf(g);
   let ref = refDia(g);
   if (shift && S.last) {
     // adiciona acima da nota de referência
@@ -231,7 +236,7 @@ function addInterval(n) {
   edit(() => {
     const e = getEv(tgt);
     const top = e.notes[e.notes.length - 1];
-    const p = M.fromDiatonic(M.diatonic(top) + (n - 1), S.score.keyFifths);
+    const p = M.fromDiatonic(M.diatonic(top) + (n - 1), kf(tgt.g));
     if (!e.notes.some((q) => q.step === p.step && q.oct === p.oct)) e.notes.push(p);
     M.sortNotes(e.notes);
     tgt.n = e.notes.findIndex((q) => q.step === p.step && q.oct === p.oct);
@@ -251,7 +256,7 @@ function shiftPitch(semis, octave = false) {
     const ref = notes[0];
     for (const n of notes) {
       if (octave) n.oct += semis > 0 ? 1 : -1;
-      else Object.assign(n, M.spell(M.pitchMidi(n) + semis, S.score.keyFifths, semis > 0));
+      else Object.assign(n, M.spell(M.pitchMidi(n) + semis, kf(tgt.g), semis > 0));
     }
     M.sortNotes(e.notes);
     if (tgt.n != null) tgt.n = e.notes.indexOf(ref);
@@ -382,6 +387,10 @@ function arrow(dir) {
 }
 function moveStaff(dir) {
   const ng = staves().length;
+  if (S.view != null) {
+    const pos = S.mode === 'input' ? S.cur : S.sel;
+    if (pos) { const ng2 = pos.g + dir; if (ng2 < 0 || ng2 >= ng || staves()[ng2].p !== S.view) return; }
+  }
   if (S.mode === 'input') {
     S.cur = { g: Math.max(0, Math.min(ng - 1, S.cur.g + dir)), m: S.cur.m, t: 0 };
     S.last = null;
@@ -483,7 +492,7 @@ function transpose(semis) {
       if (r && (g < r.g0 || g > r.g1)) return;
       staff.measures.forEach((meas, m) => {
         if (r && (m < r.m0 || m > r.m1)) return;
-        meas.forEach((ev) => { if (!ev.rest) M.transposeEvent(ev, semis, S.score.keyFifths); });
+        meas.forEach((ev) => { if (!ev.rest) M.transposeEvent(ev, semis, kf(g)); });
       });
     });
   });
@@ -553,36 +562,57 @@ function stopPlay() {
 async function openFile(file) {
   try {
     const s = await importFile(file);
-    loadScore(s, `Aberto: ${s.title}`);
+    const note = s.importNote; delete s.importNote;
+    loadScore(s, `Aberto: ${s.title} — ${s.parts.length} instrumento(s)${note ? '. ' + note : ''}`);
   } catch (e) {
     console.error(e);
     toast(e.message || 'Não foi possível abrir o arquivo', 5000);
   }
 }
-function printScore() {
+function openPrint() {
+  const list = $('#printList');
+  list.innerHTML = '';
+  const items = [{ v: 'grade', name: 'Grade (todos os instrumentos)' }, ...S.score.parts.map((p, i) => ({ v: String(i), name: 'Parte: ' + p.name }))];
+  items.forEach((it) => {
+    const l = document.createElement('label');
+    l.innerHTML = '<input type="checkbox"><span></span>';
+    l.querySelector('input').value = it.v;
+    l.querySelector('input').checked = S.view == null ? it.v === 'grade' : it.v === String(S.view);
+    l.querySelector('span').textContent = it.name;
+    list.appendChild(l);
+  });
+  $('#dlgPrint').showModal();
+}
+
+// Monta as páginas (grade e/ou partes) e abre a impressão do navegador.
+function printScore(which) {
   const area = $('#printArea');
   area.innerHTML = '';
-  const tmp = document.createElement('div');
-  tmp.style.cssText = 'position:absolute;left:-99999px;top:0;width:1000px';
-  document.body.appendChild(tmp);
-  const lay = renderScore(tmp, S.score, { zoom: 1, width: 1000 });
-  lay.overlay.remove();
-  const svg = tmp.querySelector('svg');
-  const W = lay.W, pageH = W * 1.414;
-  let start = 0;
-  const pages = [];
-  lay.systems.forEach((s) => {
-    if (s.y1 - start > pageH && s.y0 > start) { pages.push([start, s.y0]); start = s.y0; }
-  });
-  pages.push([start, lay.H]);
-  pages.forEach(([a, b]) => {
-    const c = svg.cloneNode(true);
-    c.setAttribute('viewBox', `0 ${a} ${W} ${b - a}`);
-    c.removeAttribute('width'); c.removeAttribute('height');
-    c.style.width = ''; c.style.height = '';
-    area.appendChild(c);
-  });
-  tmp.remove();
+  for (const v of which) {
+    const tmp = document.createElement('div');
+    tmp.style.cssText = 'position:absolute;left:-99999px;top:0;width:1000px';
+    document.body.appendChild(tmp);
+    const only = v === 'grade' ? null : +v;
+    const lay = renderScore(tmp, S.score, { zoom: 1, width: 1000, only, multiRest: only != null });
+    lay.overlay.remove();
+    const svg = tmp.querySelector('svg');
+    const W = lay.W, pageH = W * 1.414;
+    let start = 0;
+    const pages = [];
+    lay.systems.forEach((s) => { if (s.y1 - start > pageH && s.y0 > start) { pages.push([start, s.y0]); start = s.y0; } });
+    pages.push([start, lay.H]);
+    const doc = document.createElement('div');
+    doc.className = 'print-doc';
+    pages.forEach(([a, b]) => {
+      const c = svg.cloneNode(true);
+      c.setAttribute('viewBox', `0 ${a} ${W} ${b - a}`);
+      c.removeAttribute('width'); c.removeAttribute('height');
+      c.style.width = ''; c.style.height = '';
+      doc.appendChild(c);
+    });
+    area.appendChild(doc);
+    tmp.remove();
+  }
   setTimeout(() => window.print(), 50);
 }
 
@@ -741,7 +771,7 @@ const CMD = {
   save: () => download(safeName(S.score.title) + '.mvcp', JSON.stringify(S.score), 'application/json'),
   exportXml: () => download(safeName(S.score.title) + '.musicxml', toMusicXML(S.score), 'application/vnd.recordare.musicxml+xml'),
   exportMidi: () => download(safeName(S.score.title) + '.mid', toMIDI(S.score, buildTimeline(S.score)), 'audio/midi'),
-  print: printScore,
+  print: openPrint,
   help: () => $('#dlgHelp').showModal(),
   undo, redo,
   play: togglePlay,
@@ -811,6 +841,14 @@ function updateUI() {
   const ev = getEv(target());
   $$('[data-art]').forEach((b) => b.classList.toggle('on', !!(ev && ev.art && ev.art.includes(b.dataset.art))));
   $('#dynSelect').value = ev && ev.dyn ? ev.dyn : '';
+  const vs = $('#viewSelect');
+  const sig = S.score.parts.map((p) => p.name).join('|');
+  if (vs.dataset.sig !== sig) {
+    vs.innerHTML = '<option value="">Grade</option>' + S.score.parts.map((p, i) => `<option value="${i}"></option>`).join('');
+    [...vs.options].slice(1).forEach((o, i) => { o.textContent = S.score.parts[i].name; });
+    vs.dataset.sig = sig;
+  }
+  vs.value = S.view == null ? '' : String(S.view);
   $('#zoomLabel').textContent = Math.round(S.zoom * 100) + '%';
   const ti = $('#tempoInput');
   if (document.activeElement !== ti) ti.value = S.score.tempo;
@@ -866,7 +904,7 @@ function buildPiano() {
   });
 }
 function pianoPress(midi) {
-  const fifths = S.score.keyFifths;
+  const fifths = kf(S.mode === 'input' ? S.cur.g : S.sel ? S.sel.g : 0);
   let p = M.spell(midi, fifths);
   if (S.mode === 'input') {
     enterNote(p, false);
@@ -904,7 +942,7 @@ function onScoreClick(e) {
   const g = hit.box.g, m = hit.box.m, t = hit.ev.t;
   if (S.mode === 'input') {
     S.cur = { g, m, t };
-    const p = applyAlter(pitchFromY(hit.box.clef, hit.box.top, pt.y, S.score.keyFifths));
+    const p = applyAlter(pitchFromY(hit.box.clef, hit.box.top, pt.y, hit.box.fifths));
     if (e.shiftKey || S.chord) {
       const ev = getEv({ g, m, t });
       if (ev && !ev.rest) { S.last = { g, m, t, n: null }; enterNote(p, true); return; }
@@ -947,7 +985,7 @@ function onScoreMove(e) {
   const pt = scorePoint(e);
   const hit = hitTest(S.layout, pt.x, pt.y);
   if (!hit) return drawShadow(S.layout, null);
-  drawShadow(S.layout, hit, pitchFromY(hit.box.clef, hit.box.top, pt.y, S.score.keyFifths), false);
+  drawShadow(S.layout, hit, pitchFromY(hit.box.clef, hit.box.top, pt.y, hit.box.fifths), false);
 }
 
 // zoom por pinça
@@ -1042,6 +1080,26 @@ function bind() {
     if (a) { setAccidental(+a.dataset.acc); return; }
     const ar = e.target.closest('[data-art]');
     if (ar) { toggleArt(ar.dataset.art); return; }
+  });
+  $('#viewSelect').addEventListener('change', (e) => {
+    S.view = e.target.value === '' ? null : +e.target.value;
+    // mantém o cursor numa pauta visível
+    if (S.view != null) {
+      const first = staves().findIndex((x) => x.p === S.view);
+      if (partOf(S.cur.g) !== S.score.parts[S.view]) S.cur = { g: first, m: S.cur.m, t: 0 };
+      if (S.sel && partOf(S.sel.g) !== S.score.parts[S.view]) S.sel = null;
+      S.range = null; S.last = null;
+    }
+    e.target.blur();
+    scheduleRender();
+  });
+  $('#printAll').addEventListener('click', () => $$('#printList input').forEach((i) => { i.checked = true; }));
+  $('#printNone').addEventListener('click', () => $$('#printList input').forEach((i) => { i.checked = false; }));
+  $('#dlgPrint').addEventListener('close', () => {
+    if ($('#dlgPrint').returnValue !== 'ok') return;
+    const which = $$('#printList input').filter((i) => i.checked).map((i) => i.value);
+    if (!which.length) return toast('Nada marcado para imprimir');
+    printScore(which);
   });
   $('#dynSelect').addEventListener('change', (e) => { setDynamic(e.target.value); e.target.blur(); });
   $('#tempoInput').addEventListener('change', (e) => {
@@ -1157,7 +1215,7 @@ function init() {
   const saved = cur ? store.get('mvcp-score-' + cur, null) : null;
   S.score = saved && saved.parts ? saved : demoScore();
   changed();
-  if (!saved) setTimeout(() => toast('Bem-vindo! Toque em "Notas" e depois na pauta para escrever.', 4000), 400);
+  if (!saved) S.welcome = setTimeout(() => toast('Bem-vindo! Toque em "Notas" e depois na pauta para escrever.', 4000), 400);
 
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
     navigator.serviceWorker.register('sw.js').catch(() => { /* sem modo offline */ });

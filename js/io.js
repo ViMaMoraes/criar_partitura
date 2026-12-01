@@ -1,5 +1,6 @@
 // Importação/exportação: projeto (.mvcp), MusicXML (.musicxml/.xml/.mxl) e MIDI.
-import { DUR_XML, evLen, measureLen, pitchMidi, newScore, makePart, fitMeasure, measureRest, sortNotes, uid, BASES } from './model.js';
+import { DUR_XML, evLen, measureLen, pitchMidi, newScore, makePart, fitMeasure, measureRest, sortNotes, uid, BASES, staffFifths } from './model.js';
+import { fromMSCX, fromMIDI } from './import-extra.js';
 import { INSTRUMENTS } from './instruments.js';
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -50,7 +51,7 @@ export function toMusicXML(score) {
       L.push(`<measure number="${m + 1}">`);
       if (m === 0) {
         L.push('<attributes><divisions>480</divisions>');
-        L.push(`<key><fifths>${score.keyFifths}</fifths></key>`);
+        L.push(`<key><fifths>${staffFifths(score, part)}</fifths></key>`);
         L.push(`<time><beats>${score.timeNum}</beats><beat-type>${score.timeDen}</beat-type></time>`);
         if (part.staves.length > 1) L.push(`<staves>${part.staves.length}</staves>`);
         part.staves.forEach((st, si) => L.push(`<clef number="${si + 1}">${CLEF_XML[st.clef] || CLEF_XML.treble}</clef>`));
@@ -113,7 +114,7 @@ export function toMusicXML(score) {
 }
 
 // ---------- MusicXML: importação ----------
-async function unzipMxl(buf) {
+async function unzip(buf, exts = /\.(musicxml|xml)$/i) {
   const dv = new DataView(buf);
   let eocd = -1;
   for (let i = buf.byteLength - 22; i >= Math.max(0, buf.byteLength - 70000); i--) if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
@@ -145,7 +146,7 @@ async function unzipMxl(buf) {
     const m = c.match(/full-path="([^"]+)"/);
     if (m) root = m[1];
   }
-  if (!root) root = Object.keys(files).find((n) => !n.startsWith('META-INF') && /\.(musicxml|xml)$/i.test(n));
+  if (!root) root = Object.keys(files).find((n) => !n.startsWith('META-INF') && exts.test(n));
   if (!root) throw new Error('Nenhuma partitura encontrada no .mxl');
   return read(root);
 }
@@ -274,6 +275,13 @@ export async function fromMusicXML(text) {
     score.parts.push(part);
   }
   if (!score.parts.length) throw new Error('Nenhum instrumento encontrado');
+  // a armadura no MusicXML é a escrita; converte para o tom real usando a 1ª parte
+  const written = score.keyFifths;
+  const shift = staffFifths({ keyFifths: 0 }, score.parts[0]);
+  let concert = written - shift;
+  if (concert > 7) concert -= 12;
+  if (concert < -7) concert += 12;
+  score.keyFifths = concert;
   const n = Math.max(...score.parts.flatMap((p) => p.staves.map((s) => s.measures.length)));
   for (const p of score.parts) for (const s of p.staves) while (s.measures.length < n) s.measures.push([measureRest(score)]);
   score.id = uid();
@@ -282,14 +290,20 @@ export async function fromMusicXML(text) {
 
 export async function importFile(file) {
   const name = file.name.toLowerCase();
-  if (name.endsWith('.mxl')) return fromMusicXML(await unzipMxl(await file.arrayBuffer()));
+  if (name.endsWith('.mxl')) return fromMusicXML(await unzip(await file.arrayBuffer()));
+  if (name.endsWith('.mscz')) return fromMSCX(await unzip(await file.arrayBuffer(), /\.mscx$/i));
+  if (name.endsWith('.mscx')) return fromMSCX(await file.text());
+  if (name.endsWith('.mid') || name.endsWith('.midi') || name.endsWith('.kar')) return fromMIDI(await file.arrayBuffer());
+  if (name.endsWith('.sib')) throw new Error('Arquivos do Sibelius (.sib) são fechados. No Sibelius use Arquivo → Exportar → MusicXML e abra aqui.');
+  if (name.endsWith('.musx') || name.endsWith('.mus')) throw new Error('Arquivos do Finale: use Arquivo → Exportar → MusicXML no Finale e abra aqui.');
+  if (name.endsWith('.dorico')) throw new Error('Arquivos do Dorico: use Arquivo → Exportar → MusicXML no Dorico e abra aqui.');
+  if (name.endsWith('.pdf') || /\.(png|jpe?g|webp|heic)$/.test(name)) throw new Error('PDF e fotos ainda não são reconhecidos. Use um arquivo MusicXML, MuseScore ou MIDI.');
   const text = await file.text();
   if (name.endsWith('.mvcp') || name.endsWith('.json') || text.trim().startsWith('{')) {
     const s = JSON.parse(text);
     if (!s.parts) throw new Error('Arquivo de projeto inválido');
     return s;
   }
-  if (name.endsWith('.mscz') || name.endsWith('.mscx')) throw new Error('Arquivos .mscz do MuseScore: no MuseScore use Arquivo → Exportar → MusicXML e abra aqui o .mxl/.musicxml.');
   return fromMusicXML(text);
 }
 

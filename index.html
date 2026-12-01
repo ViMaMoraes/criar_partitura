@@ -22,12 +22,12 @@
         <button data-cmd="new">Nova partitura…</button>
         <button data-cmd="library">Minhas partituras…</button>
         <hr>
-        <button data-cmd="open">Abrir / importar arquivo… <small>.mvcp · MusicXML · .mxl</small></button>
+        <button data-cmd="open">Abrir / importar arquivo… <small>MuseScore · MusicXML · MIDI</small></button>
         <button data-cmd="save">Salvar projeto (.mvcp)</button>
         <hr>
         <button data-cmd="exportXml">Exportar MusicXML <small>abre no MuseScore</small></button>
         <button data-cmd="exportMidi">Exportar MIDI</button>
-        <button data-cmd="print">Imprimir / salvar PDF</button>
+        <button data-cmd="print">Imprimir / salvar PDF (grade e partes)…</button>
         <hr>
         <button data-cmd="help">Atalhos e ajuda</button>
       </div>
@@ -52,6 +52,7 @@
     </div>
     <button class="btn icon" data-cmd="undo" title="Desfazer (Ctrl+Z)" aria-label="Desfazer">↶</button>
     <button class="btn icon" data-cmd="redo" title="Refazer (Ctrl+Y)" aria-label="Refazer">↷</button>
+    <select class="btn view-select" id="viewSelect" title="Ver a grade ou uma parte" aria-label="Grade ou parte"></select>
     <span class="spacer"></span>
     <button class="btn play" data-cmd="play" title="Tocar / pausar (Espaço)" aria-label="Tocar">▶</button>
     <label class="tempo" title="Andamento (semínimas por minuto)">♩=<input id="tempoInput" type="number" min="20" max="400" inputmode="numeric"></label>
@@ -210,6 +211,23 @@
         <button value="cancel" class="btn">Fechar</button>
         <button value="clear" class="btn">Remover</button>
         <button value="next" class="btn primary">Próxima nota ▶</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Imprimir -->
+  <dialog id="dlgPrint">
+    <form method="dialog" class="dlg small">
+      <h2>Imprimir / salvar PDF</h2>
+      <p class="hint">Escolha o que imprimir. Cada item começa numa página nova. Para gerar PDF, escolha "Salvar como PDF" na tela de impressão.</p>
+      <div id="printList" class="print-list"></div>
+      <div class="print-quick">
+        <button type="button" class="btn" id="printAll">Marcar tudo</button>
+        <button type="button" class="btn" id="printNone">Desmarcar</button>
+      </div>
+      <div class="actions">
+        <button value="cancel" class="btn">Cancelar</button>
+        <button value="ok" class="btn primary">Imprimir</button>
       </div>
     </form>
   </dialog>

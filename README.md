@@ -13,13 +13,25 @@ A entrada de notas segue o jeito do MuseScore: modo **N**, letras **A–G**, dur
 - Acordes, acidentes (𝄫 ♭ ♮ ♯ 𝄪), ponto de aumento, ligaduras, articulações (staccato, acento, tenuto, marcato, fermata), dinâmicas, **letra** (com Espaço para ir à próxima nota) e **cifras**.
 - Copiar/colar notas e trechos de compassos, transpor, inserir/excluir compassos, desfazer/refazer.
 - Propriedades: título, subtítulo, compositor, letrista, tonalidade, fórmula de compasso (as barras são refeitas sozinhas) e andamento.
+- **Grade e partes separadas** (como no MuseScore): o seletor no topo alterna entre a *Grade* e a parte de cada instrumento (ex.: Violino I, Violino II, Viola, Violoncelo). As partes mostram o nome do instrumento e juntam compassos vazios em pausas de vários compassos. Editar uma parte altera a grade e vice-versa.
+- **Instrumentos transpositores** (clarinete, trompete, trompa, saxofones…) aparecem com a armadura e as notas escritas certas.
 - **Reprodução** com sintetizador interno e cursor acompanhando a música.
 - **Arquivos**:
   - salva sozinho no aparelho ("Minhas partituras");
   - projeto `.mvcp`;
-  - **importa e exporta MusicXML** (`.musicxml`, `.xml`, `.mxl`), que é compatível com o MuseScore, Sibelius, Finale e Dorico;
-  - exporta **MIDI**;
-  - **imprime / salva em PDF**.
+  - **abre arquivos do MuseScore** (`.mscz` / `.mscx`, versões 3 e 4), já separados por instrumento;
+  - **importa e exporta MusicXML** (`.musicxml`, `.xml`, `.mxl`), compatível com o MuseScore, Sibelius, Finale e Dorico;
+  - **importa MIDI** (cada trilha vira um instrumento; piano dividido em duas pautas) e **exporta MIDI**;
+  - **imprime / salva em PDF** a grade e/ou as partes: cada uma começa numa página nova.
+
+### De onde dá para importar
+
+| Origem | Como |
+|---|---|
+| MuseScore | Abra o `.mscz` direto |
+| Sibelius, Finale, Dorico | No programa: Arquivo → Exportar → MusicXML, depois abra o arquivo aqui (os formatos próprios deles são fechados) |
+| MIDI | Abra o `.mid` direto (o ritmo é arredondado para semicolcheias) |
+| PDF / foto | Ainda não. Precisa de reconhecimento óptico (OMR), que está no roteiro |
 
 ## Como usar no Tab S10
 
@@ -51,7 +63,8 @@ Em **Settings → Pages**, escolha *Deploy from a branch*, selecione o branch e 
 | `js/model.js` | Modelo da partitura e operações de edição |
 | `js/render.js` | Desenho da partitura (VexFlow) e mapa de toque |
 | `js/audio.js` | Sintetizador e reprodução |
-| `js/io.js` | MusicXML, MIDI, projeto |
+| `js/io.js` | MusicXML, exportação MIDI, projeto |
+| `js/import-extra.js` | Importação de MuseScore (.mscz/.mscx) e MIDI |
 | `js/instruments.js` | Catálogo de instrumentos e modelos |
 | `sw.js`, `manifest.webmanifest`, `icons/` | App instalável e modo offline |
 
@@ -65,6 +78,7 @@ Em **Settings → Pages**, escolha *Deploy from a branch*, selecione o branch e 
 - Som mais realista (SoundFont)
 - Extração de partes individuais
 - Reconhecimento de escrita à mão com a S Pen
+- Importar PDF / foto de partitura (OMR)
 
 ## Licenças
 
