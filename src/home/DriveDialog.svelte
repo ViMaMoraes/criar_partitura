@@ -31,11 +31,16 @@
     try {
       const ok = await Drive.connect();
       if (!ok) error = 'O login não foi concluído. Tente de novo.';
+      else onClose(); // conectado: a sincronização continua sozinha (o andamento aparece no botão do Drive)
     } catch (e) {
       error = (e as Error).message;
     } finally {
       busy = false;
     }
+  }
+  async function syncAndClose() {
+    await Drive.syncNow();
+    if (Drive.getStatus().state === 'ok') onClose();
   }
   async function copyOrigin() {
     try { await navigator.clipboard.writeText(origin); copied = true; setTimeout(() => (copied = false), 2000); } catch { /* sem área de transferência */ }
@@ -68,7 +73,7 @@
           Se a mesma partitura mudar em dois lugares, o app guarda as duas versões.</p>
         <div class="row">
           {#if Drive.isEnabled() && status.state !== 'needs-auth'}
-            <button class="btn primary" disabled={status.state === 'syncing'} onclick={() => Drive.syncNow()}>Sincronizar agora</button>
+            <button class="btn primary" disabled={status.state === 'syncing'} onclick={syncAndClose}>{status.state === 'syncing' ? 'Sincronizando…' : 'Sincronizar agora'}</button>
           {:else}
             <button class="btn primary" disabled={busy} onclick={connectNow}>{busy ? 'Conectando…' : 'Conectar com o Google'}</button>
           {/if}

@@ -62,6 +62,7 @@ Com um teclado Bluetooth (como o Book Cover Keyboard) todos os atalhos do MuseSc
   - Excluir uma partitura no app manda o arquivo para a **lixeira do Drive** (recuperável por 30 dias).
   - O app só acessa os arquivos que ele mesmo cria (permissão `drive.file`).
   - Precisa de um **ID do cliente OAuth** do Google Cloud (grátis); o app mostra o passo a passo e o endereço a cadastrar.
+  - O ID pode ser colado em cada aparelho, ou ficar fixo no site com a variável de build `VITE_GOOGLE_CLIENT_ID` no Cloudflare (veja abaixo).
   - Sem servidor, o Google libera o acesso por 1 hora de cada vez; depois aparece "Continuar sincronizando" (um toque).
 - **Arquivo → Salvar arquivo / enviar**: manda uma cópia pelo menu de compartilhar do Android (Drive, e-mail…). No computador, grava no mesmo arquivo.
 - **Arquivo → Backup de todas as partituras**: um único arquivo com tudo; abrir esse arquivo restaura todas.
@@ -87,6 +88,8 @@ No Cloudflare: **Workers & Pages → Create → Import a repository → criar_pa
 - **Deploy command:** `npx wrangler deploy`
 
 Cada envio ao GitHub publica a nova versão automaticamente.
+
+**ID do Google fixo no site (opcional):** em **Settings → Build → Variables and secrets** do Worker, adicione `VITE_GOOGLE_CLIENT_ID` com o ID do cliente (termina com `.apps.googleusercontent.com`) e publique de novo. Assim, em qualquer aparelho, basta tocar em **Conectar com o Google**. O ID não é segredo: ele só identifica o app, e cada pessoa entra com a própria conta.
 
 ## Estrutura
 

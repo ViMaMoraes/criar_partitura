@@ -44,7 +44,9 @@ export const onStatus = (f: (s: DriveStatus) => void) => {
 export const getStatus = () => status;
 
 // ---------- configuração ----------
-export const getClientId = () => store.get<string>('mvcp-drive-client', '');
+// ID do cliente: o colado neste aparelho, ou o fixo do site (variável VITE_GOOGLE_CLIENT_ID no build do Cloudflare)
+export const SITE_CLIENT_ID: string = (import.meta.env.VITE_GOOGLE_CLIENT_ID || '').trim();
+export const getClientId = () => store.get<string>('mvcp-drive-client', '') || SITE_CLIENT_ID;
 export const setClientId = (id: string) => store.set('mvcp-drive-client', id.trim());
 export const isEnabled = () => !!getClientId() && store.get('mvcp-drive-on', false);
 
