@@ -63,27 +63,35 @@ Com um teclado Bluetooth (como o Book Cover Keyboard) todos os atalhos do MuseSc
 Não precisa instalar nada: só servir a pasta.
 
 ```bash
+cd public
 python3 -m http.server 8000
 # abra http://localhost:8000
 ```
 
-## Publicar (GitHub Pages)
+## Publicar (Cloudflare)
 
-Em **Settings → Pages**, escolha *Deploy from a branch*, selecione o branch e a pasta `/ (root)`. O app fica em `https://<usuario>.github.io/criar_partitura/`.
+O site fica todo na pasta `public/` e o arquivo `wrangler.jsonc` diz ao Cloudflare para publicar só ela.
+
+No Cloudflare: **Workers & Pages → Create → Import a repository → criar_partitura**, com:
+
+- **Build command:** (vazio)
+- **Deploy command:** `npx wrangler deploy`
+
+Cada envio ao GitHub publica a nova versão automaticamente. O endereço fica em `https://criar-partitura.<sua-conta>.workers.dev`.
 
 ## Estrutura
 
 | Arquivo | O que faz |
 |---|---|
-| `index.html`, `css/app.css` | Interface (barra de notas, menus, diálogos, piano) |
-| `js/app.js` | Editor: modos, atalhos, toque/caneta, comandos |
-| `js/model.js` | Modelo da partitura e operações de edição |
-| `js/render.js` | Desenho da partitura (VexFlow) e mapa de toque |
-| `js/audio.js` | Sintetizador e reprodução |
-| `js/io.js` | MusicXML, exportação MIDI, projeto |
-| `js/import-extra.js` | Importação de MuseScore (.mscz/.mscx) e MIDI |
-| `js/instruments.js` | Catálogo de instrumentos e modelos |
-| `sw.js`, `manifest.webmanifest`, `icons/` | App instalável e modo offline |
+| `public/index.html`, `public/css/app.css` | Interface (barra de notas, menus, diálogos, piano) |
+| `public/js/app.js` | Editor: modos, atalhos, toque/caneta, comandos |
+| `public/js/model.js` | Modelo da partitura e operações de edição |
+| `public/js/render.js` | Desenho da partitura (VexFlow) e mapa de toque |
+| `public/js/audio.js` | Sintetizador e reprodução |
+| `public/js/io.js` | MusicXML, exportação MIDI, projeto |
+| `public/js/import-extra.js` | Importação de MuseScore (.mscz/.mscx) e MIDI |
+| `public/js/instruments.js` | Catálogo de instrumentos e modelos |
+| `public/sw.js`, `public/manifest.webmanifest`, `public/icons/` | App instalável e modo offline |
 
 ## Próximos passos (roteiro)
 
@@ -98,4 +106,4 @@ Em **Settings → Pages**, escolha *Deploy from a branch*, selecione o branch e 
 ## Licenças
 
 - Código do MVCriaPartitura: escolha do autor. Ele **não usa código do MuseScore**, então não fica preso à GPL do MuseScore.
-- [VexFlow](https://github.com/0xfe/vexflow) 4.2.5 (desenho das partituras): licença MIT, veja `vendor/VEXFLOW-LICENSE`.
+- [VexFlow](https://github.com/0xfe/vexflow) 4.2.5 (desenho das partituras): licença MIT, veja `public/vendor/VEXFLOW-LICENSE`.

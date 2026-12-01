@@ -1,0 +1,9 @@
+// Configuração do Cloudflare (Workers com arquivos estáticos).
+// O app é só HTML/CSS/JS: não há build. Só a pasta "public" vai para o site.
+{
+  "name": "criar-partitura",
+  "compatibility_date": "2025-11-01",
+  "assets": {
+    "directory": "./public"
+  }
+}
