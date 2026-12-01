@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { confirmDialog } from '../lib/dialogs';
   import { onMount, untrack } from 'svelte';
   import { listScores, loadScore, deleteScore, saveScore } from '../lib/storage';
   import { thumbFor } from '../lib/thumbs';
@@ -92,7 +93,13 @@
   }
   async function remove(id: string, title: string) {
     menuFor = null;
-    if (!confirm(`Excluir "${title || 'Sem título'}"?\nSe estiver sincronizada, a cópia no Drive vai para a lixeira do Drive (dá para recuperar por 30 dias).`)) return;
+    const ok = await confirmDialog({
+      title: `Excluir "${title || 'Sem título'}"?`,
+      message: 'A partitura sai deste aparelho. Se estiver sincronizada, a cópia no Drive vai para a lixeira do Drive (dá para recuperar por 30 dias).',
+      ok: 'Excluir',
+      danger: true,
+    });
+    if (!ok) return;
     await deleteScore(id);
     await refresh();
   }

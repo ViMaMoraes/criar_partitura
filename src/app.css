@@ -251,3 +251,13 @@ dd { margin: 0; color: var(--muted); }
 .mix-row .tool { min-width: 34px; }
 .mix-row .mix-m.on { background: #c62828; color: #fff; border-color: #c62828; }
 .mix-row .mix-s.on { background: #f9a825; color: #000; border-color: #f9a825; }
+
+/* Janelas de confirmação/aviso */
+.app-dialog[open] { animation: dlg-in .16s ease-out; }
+.app-dialog::backdrop { background: rgba(10, 15, 30, .55); backdrop-filter: blur(2px); }
+@keyframes dlg-in { from { opacity: 0; transform: translateY(8px) scale(.97); } to { opacity: 1; transform: none; } }
+.dlg.small { width: 420px; }
+.dlg.small h2 { font-size: 18px; margin-bottom: 8px; overflow-wrap: anywhere; }
+.dlg-msg { margin: 0 0 6px; color: var(--muted); line-height: 1.45; }
+.dlg-input { width: 100%; box-sizing: border-box; margin-top: 8px; padding: 10px 12px; font: inherit; border-radius: 8px; border: 1px solid var(--line); background: var(--panel-2); color: var(--text); }
+.dlg .btn.primary.danger, .btn.danger { background: #d32f2f; color: #fff; border-color: transparent; }
