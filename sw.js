@@ -1,5 +1,5 @@
 // Service worker: guarda o app no aparelho para funcionar sem internet.
-const CACHE = 'mvcp-v2';
+const CACHE = 'mvcp-v3';
 const FILES = [
   './', 'index.html', 'css/app.css', 'manifest.webmanifest',
   'js/app.js', 'js/model.js', 'js/render.js', 'js/audio.js', 'js/io.js', 'js/import-extra.js', 'js/instruments.js',

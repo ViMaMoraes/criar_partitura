@@ -11,11 +11,19 @@ A entrada de notas segue o jeito do MuseScore: modo **N**, letras **A–G**, dur
 - **Toque / S Pen**: toque na pauta para inserir a nota na altura tocada. Com a caneta passando por cima, aparece uma prévia (nota "fantasma"). Toque duplo começa a escrever naquele ponto. Pinça com dois dedos dá zoom.
 - **Teclado de piano na tela**, com nomes das notas em português.
 - Acordes, acidentes (𝄫 ♭ ♮ ♯ 𝄪), ponto de aumento, ligaduras, articulações (staccato, acento, tenuto, marcato, fermata), dinâmicas, **letra** (com Espaço para ir à próxima nota) e **cifras**.
+- **Vozes 1 a 4** na mesma pauta (Ctrl+Alt+1…4 ou os botões coloridos), com as cores do MuseScore e hastes em sentidos opostos.
+- **Quiálteras**: tercina, duína, quartina, quintina e sextina (Ctrl+2…6).
+- **Notas de enfeite** (acciaccatura e apojatura), **ornamentos** (trinado, mordentes, grupeto), tremolo, arpejo, arcadas, staccatissimo e dedilhado.
+- **Linhas**: ligadura de expressão (S, Shift+→ estende), crescendo/diminuendo (< e >), 8va/8vb e pedal.
+- **Estrutura**: barras de repetição (com número de vezes), casas 1ª/2ª/3ª, Segno, Coda, D.C., D.S., Fine, To Coda, barra dupla e final, quebra de linha e marcas de ensaio.
+- **Mudanças no meio da peça**: tonalidade, clave, andamento (texto como "Allegro" e metrônomo ♩=).
+- **Texto de expressão** (dolce, pizz.…) acima da pauta.
+- **Paletas** como as do MuseScore: painel lateral com todos esses símbolos, é só selecionar e tocar.
 - Copiar/colar notas e trechos de compassos, transpor, inserir/excluir compassos, desfazer/refazer.
 - Propriedades: título, subtítulo, compositor, letrista, tonalidade, fórmula de compasso (as barras são refeitas sozinhas) e andamento.
 - **Grade e partes separadas** (como no MuseScore): o seletor no topo alterna entre a *Grade* e a parte de cada instrumento (ex.: Violino I, Violino II, Viola, Violoncelo). As partes mostram o nome do instrumento e juntam compassos vazios em pausas de vários compassos. Editar uma parte altera a grade e vice-versa.
 - **Instrumentos transpositores** (clarinete, trompete, trompa, saxofones…) aparecem com a armadura e as notas escritas certas.
-- **Reprodução** com sintetizador interno e cursor acompanhando a música.
+- **Reprodução** com sintetizador interno e cursor acompanhando a música. Segue repetições, casas, D.C./D.S./Fine/Coda, mudanças de andamento, todas as vozes, quiálteras, enfeites, trinados e 8va.
 - **Arquivos**:
   - salva sozinho no aparelho ("Minhas partituras");
   - projeto `.mvcp`;
@@ -70,10 +78,9 @@ Em **Settings → Pages**, escolha *Deploy from a branch*, selecione o branch e 
 
 ## Próximos passos (roteiro)
 
-- Várias vozes por pauta (vozes 1–4)
-- Quiálteras (tercinas etc.)
-- Ligaduras de expressão, crescendo/diminuendo, barras de repetição, casas 1 e 2
-- Mudança de tonalidade/compasso no meio da peça
+- Mudança de fórmula de compasso no meio da peça (a tonalidade, a clave e o andamento já mudam)
+- Glissando, fermatas em barras, respirações e cesuras
+- Seleção de trechos de notas (hoje a seleção em faixa é por compassos inteiros)
 - Tablatura para violão/guitarra e percussão de altura indefinida (bateria)
 - Som mais realista (SoundFont)
 - Reconhecimento de escrita à mão com a S Pen

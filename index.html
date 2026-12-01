@@ -79,6 +79,8 @@
     <button class="tool acc" data-acc="1" title="Sustenido">♯</button>
     <button class="tool acc" data-acc="2" title="Dobrado sustenido">𝄪</button>
     <span class="sep"></span>
+    <div class="group" id="voiceButtons" aria-label="Vozes"></div>
+    <span class="sep"></span>
     <button class="tool" data-cmd="chordMode" title="Adicionar ao acorde (Shift + letra)">＋♫ <span class="lbl">Acorde</span></button>
     <button class="tool" data-cmd="octUp" title="Oitava acima (Ctrl+↑)">8<sup>va</sup>↑</button>
     <button class="tool" data-cmd="octDown" title="Oitava abaixo (Ctrl+↓)">8<sup>va</sup>↓</button>
@@ -100,11 +102,20 @@
     <button class="tool" data-cmd="chordSymbol" title="Cifra (Ctrl+K)">Cifra</button>
     <span class="sep"></span>
     <button class="tool" data-cmd="delete" title="Apagar (Del)">🗑</button>
+    <span class="sep"></span>
+    <button class="tool" data-cmd="togglePalettes" title="Paletas (todos os símbolos)">🎼 <span class="lbl">Paletas</span></button>
   </nav>
 
-  <main id="scoreWrap" tabindex="0">
-    <div id="score"></div>
-  </main>
+  <div class="workspace">
+    <main id="scoreWrap" tabindex="0">
+      <div id="score"></div>
+    </main>
+    <aside id="palettePanel" hidden>
+      <div class="pal-head"><b>Paletas</b><button class="btn icon" data-cmd="togglePalettes" aria-label="Fechar paletas">✕</button></div>
+      <p class="hint">Selecione nota(s) ou compasso(s) e toque no símbolo.</p>
+      <div id="palettes"></div>
+    </aside>
+  </div>
 
   <div id="piano" hidden>
     <div class="piano-bar">
@@ -232,6 +243,19 @@
     </form>
   </dialog>
 
+  <!-- Mudança de tonalidade -->
+  <dialog id="dlgKey">
+    <form method="dialog" class="dlg small">
+      <h2>Mudança de tonalidade</h2>
+      <p class="hint">Vale a partir do compasso selecionado.</p>
+      <label>Nova tonalidade<select name="key" class="keySelect"></select></label>
+      <div class="actions">
+        <button value="cancel" class="btn">Cancelar</button>
+        <button value="ok" class="btn primary">Aplicar</button>
+      </div>
+    </form>
+  </dialog>
+
   <!-- Ajuda -->
   <dialog id="dlgHelp">
     <form method="dialog" class="dlg wide">
@@ -254,6 +278,9 @@
             <dt>Ctrl + ↑ / ↓</dt><dd>Oitava acima/abaixo</dd>
             <dt>← / →</dt><dd>Move o cursor / seleção</dd>
             <dt>Backspace</dt><dd>Apaga a última nota</dd>
+            <dt>Ctrl + Alt + 1…4</dt><dd>Voz 1, 2, 3 ou 4</dd>
+            <dt>Ctrl + 2…6</dt><dd>Quiáltera (3 = tercina, 5 = quintina…)</dd>
+            <dt>/</dt><dd>Nota de enfeite (acciaccatura)</dd>
           </dl>
         </div>
         <div>
@@ -270,6 +297,10 @@
             <dt>Ctrl + Del</dt><dd>Exclui compassos selecionados</dd>
             <dt>Ctrl + L</dt><dd>Letra · Ctrl + K: cifra</dd>
             <dt>Shift + S/V/N/O</dt><dd>Staccato / acento / tenuto / marcato</dd>
+            <dt>S</dt><dd>Ligadura de expressão (Shift + → estende)</dd>
+            <dt>&lt; / &gt;</dt><dd>Crescendo / diminuendo</dd>
+            <dt>Ctrl + T</dt><dd>Texto de expressão · Ctrl + M: marca de ensaio</dd>
+            <dt>Paletas</dt><dd>Repetições, casas, D.C./D.S., claves, tom, andamento, ornamentos…</dd>
             <dt>Dois dedos</dt><dd>Pinça para dar zoom</dd>
           </dl>
         </div>

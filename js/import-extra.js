@@ -1,6 +1,7 @@
 // Importação de arquivos do MuseScore (.mscz/.mscx) e MIDI (.mid).
 import {
-  newScore, makePart, fitMeasure, measureRest, measureLen, sortNotes, spell, staffFifths, decompose, writeAt, appendMeasures, uid, STEPS,
+  newScore, makePart, fitMeasure, measureRest, measureLen, sortNotes, spell, staffFifths, decompose, writeAt, uid,
+  setMprop, staffList, track, eventCovering, restsOf, evLen,
 } from './model.js';
 import { INSTRUMENTS, instById } from './instruments.js';
 
@@ -76,7 +77,8 @@ export function fromMSCX(text) {
   if (firstStaff) {
     const ts = firstStaff.querySelector('TimeSig');
     if (ts) { timeNum = +txt(ts, 'sigN') || 4; timeDen = +txt(ts, 'sigD') || 4; }
-    const ks = firstStaff.querySelector('KeySig');
+    const m0 = kid(firstStaff, 'Measure');
+    const ks = m0 ? m0.querySelector('KeySig') : null;
     if (ks) concertKey = +(txt(ks, 'concertKey') || txt(ks, 'accidental') || txt(ks, 'key') || 0);
     const tp = root.querySelector('Tempo tempo');
     if (tp) tempo = Math.round(+tp.textContent * 60) || 100;
@@ -93,7 +95,9 @@ export function fromMSCX(text) {
   const mlen = measureLen(score);
   const nM = Math.max(1, ...staffEls.map((s) => kids(s, 'Measure').length));
 
-  for (const pEl of partEls) {
+  const pendingSpanners = [];
+  let gBase = 0;
+  partEls.forEach((pEl, pIndex) => {
     const inst = kid(pEl, 'Instrument');
     const name = txt(inst, 'longName') || txt(pEl, 'trackName') || 'Instrumento';
     const abbr = txt(inst, 'shortName') || name.slice(0, 4) + '.';
@@ -104,7 +108,6 @@ export function fromMSCX(text) {
     const catalog = MS_INST[msId] ? instById(MS_INST[msId]) : instFromProgram(program);
     const part = makePart(score, catalog.id, name, abbr);
     part.program = program; part.transpose = transpose;
-    const fifths = staffFifths(score, part);
     const pStaffs = kids(pEl, 'Staff');
     const instClefs = inst ? kids(inst, 'clef') : [];
     part.staves = pStaffs.map((ps, si) => {
@@ -116,67 +119,202 @@ export function fromMSCX(text) {
         if (c) clef = clefFromMS(txt(c, 'concertClefType') || txt(c, 'transposingClefType') || txt(c, 'subtype'));
       }
       clef = clef || catalog.clefs[Math.min(si, catalog.clefs.length - 1)] || 'treble';
-      const measures = (sEl ? kids(sEl, 'Measure') : []).map((mEl) => parseMeasure(mEl, score, fifths, transpose, division));
-      while (measures.length < nM) measures.push([measureRest(score)]);
-      return { clef, measures };
+      const staff = { clef, measures: [] };
+      const g = gBase + si;
+      const mEls = sEl ? kids(sEl, 'Measure') : [];
+      const vtracks = { 1: [], 2: [], 3: [] };
+      mEls.forEach((mEl, m) => {
+        // propriedades do compasso (lidas da 1ª pauta da 1ª parte)
+        const first = pIndex === 0 && si === 0;
+        if (first) {
+          if (kid(mEl, 'startRepeat')) setMprop(score, m, 'repStart', true);
+          const er = kid(mEl, 'endRepeat');
+          if (er) { setMprop(score, m, 'repEnd', true); if (+er.textContent && +er.textContent !== 2) setMprop(score, m, 'repTimes', +er.textContent); }
+          for (const mk of kids(mEl, 'Marker')) {
+            const lab = txt(mk, 'label').toLowerCase();
+            if (lab === 'segno' || lab === 'varsegno') setMprop(score, m, 'marker', 'segno');
+            else if (lab === 'coda' || lab === 'codab' || lab === 'varcoda') setMprop(score, m, 'marker', 'coda');
+            else if (lab === 'fine') setMprop(score, m, 'jump', 'Fine');
+            else if (lab === 'tocoda' || lab === 'tocodasym') setMprop(score, m, 'jump', 'To Coda');
+          }
+          for (const jp of kids(mEl, 'Jump')) {
+            const to = txt(jp, 'jumpTo').toLowerCase(), until = txt(jp, 'playUntil').toLowerCase();
+            const base = to.includes('segno') ? 'D.S.' : 'D.C.';
+            setMprop(score, m, 'jump', until.includes('fine') ? base + ' al Fine' : until.includes('coda') ? base + ' al Coda' : base);
+          }
+        }
+        const vEls = kids(mEl, 'voice');
+        const voices = vEls.length ? vEls : [mEl];
+        voices.slice(0, 4).forEach((vEl, v) => {
+          const evs = parseVoice(vEl, m, g, v, staff, first, transpose, part);
+          const plainEvs = evs.filter((e) => e.mrTicks == null);
+          if (v === 0) staff.measures[m] = plainEvs.length ? fitMeasure(score, plainEvs) : [measureRest(score)];
+          else vtracks[v][m] = plainEvs.some((e) => !e.rest) ? fitMeasure(score, plainEvs, true) : [];
+        });
+        if (!staff.measures[m]) staff.measures[m] = [measureRest(score)];
+      });
+      while (staff.measures.length < nM) staff.measures.push([measureRest(score)]);
+      for (const v of [1, 2, 3]) {
+        if (vtracks[v].some((x) => x && x.length)) {
+          (staff.voices = staff.voices || {})[v] = Array.from({ length: nM }, (_, i) => vtracks[v][i] || []);
+        }
+      }
+      return staff;
     });
     if (part.staves.length) score.parts.push(part);
-  }
+    gBase += part.staves.length;
+  });
   if (!score.parts.length) throw new Error('Nenhum instrumento encontrado no arquivo do MuseScore');
+  // pontas das linhas: converte posição absoluta em (compasso, tempo)
+  score.spanners = pendingSpanners.map((sp) => {
+    const st = staffList(score)[sp.g]?.staff;
+    if (!st) return null;
+    const tr = track(st, sp.v);
+    const at = (abs, before) => {
+      const m = Math.max(0, Math.min(nM - 1, Math.floor((abs - (before ? 1 : 0)) / mlen)));
+      const t = abs - (before ? 1 : 0) - m * mlen;
+      const x = eventCovering(tr.measures[m], Math.max(0, t));
+      return x ? { m, t: x.t } : { m, t: 0 };
+    };
+    return { id: uid(), type: sp.type, g: sp.g, v: sp.v, a: at(sp.a, false), b: at(sp.b, sp.segment) };
+  }).filter(Boolean);
+  score.mp = Array.from({ length: nM }, (_, i) => (score.mp && score.mp[i]) || {});
   score.id = uid();
   return score;
 
-  function parseMeasure(mEl, score, fifths, transpose) {
-    const voice = kid(mEl, 'voice') || mEl; // MuseScore 3/4 usa <voice>; o 2 não
+  function parseVoice(vEl, m, g, v, staff, first, transpose, part) {
     const evs = [];
     const pend = {};
-    for (const ch of voice.children) {
+    let t = 0; // posição atual no compasso
+    let tup = null;
+    const fifthsHere = staffFifths(score, part, m);
+    const addRests = (len) => { if (len > 0.5) evs.push(...restsOf(Math.round(len))); t += len; };
+    for (const ch of vEl.children) {
       const n = ch.nodeName;
+      const abs = m * mlen + t;
+      if (n === 'location') { const f = frac(txt(ch, 'fractions')); if (f > 0) addRests(f * 1920); continue; }
       if (n === 'Dynamic') { const d = txt(ch, 'subtype'); if (DYN_LIST.includes(d)) pend.dyn = d; }
       else if (n === 'Harmony') {
         const r = +txt(ch, 'root');
         if (txt(ch, 'root')) { const p = fromTpc(r, 60); pend.harm = p.step + (p.alter === 1 ? '#' : p.alter === -1 ? 'b' : '') + txt(ch, 'name'); }
       } else if (n === 'Fermata') pend.ferm = true;
+      else if (n === 'StaffText' || n === 'SystemText' || n === 'ExpressionText') {
+        const raw = kid(ch, 'text') ? kid(ch, 'text').innerHTML || '' : '';
+        const s = plain(raw);
+        if (!s) continue;
+        if (first && (/<b>/.test(raw) || TEMPO_RE.test(s)) && TEMPO_RE.test(s)) setMprop(score, m, 'tempoText', s);
+        else pend.text = s;
+      } else if (n === 'Tempo') {
+        const bpm = Math.round(+txt(ch, 'tempo') * 60);
+        const label = plain(kid(ch, 'text') ? kid(ch, 'text').innerHTML || '' : '').replace(/[=()\d.]+/g, ' ').replace(/\s+/g, ' ').trim();
+        if (first) {
+          if (m === 0 && t === 0) score.tempo = bpm || score.tempo; else if (bpm) setMprop(score, m, 'bpm', bpm);
+          if (label) setMprop(score, m, 'tempoText', label);
+        }
+      } else if (n === 'RehearsalMark') { if (first) setMprop(score, m, 'reh', plain(kid(ch, 'text') ? kid(ch, 'text').innerHTML || '' : '')); }
+      else if (n === 'KeySig' && m > 0 && first && v === 0) {
+        const ck = txt(ch, 'concertKey');
+        const k = ck !== '' ? +ck : +(txt(ch, 'accidental') || txt(ch, 'key') || 0) - (staffFifths({ keyFifths: 0 }, part));
+        setMprop(score, m, 'key', Math.max(-7, Math.min(7, k)));
+      } else if (n === 'Clef' && m > 0 && v === 0) {
+        const c = clefFromMS(txt(ch, 'concertClefType') || txt(ch, 'transposingClefType') || txt(ch, 'subtype'));
+        if (c) (staff.clefCh = staff.clefCh || {})[t > 0 ? m + 1 : m] = c;
+      } else if (n === 'LayoutBreak' && first) { if (txt(ch, 'subtype') === 'line') setMprop(score, m + 1, 'brk', true); }
+      else if (n === 'BarLine' && first) {
+        const sub = txt(ch, 'subtype');
+        if (sub === 'double') setMprop(score, m, 'bar', 'double');
+        if (sub === 'end' && m < nM - 1) setMprop(score, m, 'bar', 'final');
+      } else if (n === 'Spanner') spanner(ch, abs, g, v, m);
+      else if (n === 'Tuplet') {
+        tup = { n: +txt(ch, 'actualNotes') || 3, of: +txt(ch, 'normalNotes') || 2, id: uid(), v3: !!ch.getAttribute('id') };
+      } else if (n === 'endTuplet') tup = null;
       else if (n === 'Rest') {
         const type = txt(ch, 'durationType');
-        if (type === 'measure') { evs.push({ rest: true, mr: true }); continue; }
-        evs.push({ rest: true, dur: TYPE_TICKS[type] || 480, dots: Math.min(2, +txt(ch, 'dots') || 0), notes: [], ...(pend.dyn ? { dyn: pend.dyn } : {}) });
-        delete pend.dyn;
+        if (type === 'measure') { evs.push({ rest: true, mrTicks: mlen }); t = mlen; continue; }
+        if (tup && tup.v3 && !kid(ch, 'Tuplet')) tup = null;
+        const ev = { rest: true, dur: TYPE_TICKS[type] || 480, dots: Math.min(2, +txt(ch, 'dots') || 0), notes: [] };
+        if (tup) ev.tup = { n: tup.n, of: tup.of, id: tup.id };
+        if (pend.dyn) { ev.dyn = pend.dyn; delete pend.dyn; }
+        evs.push(ev); t += evLen(ev);
       } else if (n === 'Chord') {
-        if (['acciaccatura', 'appoggiatura', 'grace4', 'grace8', 'grace16', 'grace32', 'grace8after', 'grace16after', 'grace32after'].some((g) => kid(ch, g))) continue;
-        const ev = { rest: false, dur: TYPE_TICKS[txt(ch, 'durationType')] || 480, dots: Math.min(2, +txt(ch, 'dots') || 0), notes: [] };
-        for (const nEl of kids(ch, 'Note')) {
+        const graceTag = ['acciaccatura', 'appoggiatura', 'grace4', 'grace8', 'grace16', 'grace32', 'grace8after', 'grace16after', 'grace32after'].find((x) => kid(ch, x));
+        const notes = kids(ch, 'Note').map((nEl) => {
           const pitch = +txt(nEl, 'pitch');
           const written = pitch - transpose;
           const tpc2 = txt(nEl, 'tpc2'), tpc = txt(nEl, 'tpc');
-          const p = transpose ? (tpc2 !== '' ? fromTpc(+tpc2, written) : spell(written, fifths)) : (tpc !== '' ? fromTpc(+tpc, written) : spell(written, fifths));
-          ev.notes.push(p);
-          const tieStart = kid(nEl, 'Tie') || kids(nEl, 'Spanner').some((s) => s.getAttribute('type') === 'Tie' && kid(s, 'next'));
-          if (tieStart) ev.tie = true;
+          return transpose ? (tpc2 !== '' ? fromTpc(+tpc2, written) : spell(written, fifthsHere)) : (tpc !== '' ? fromTpc(+tpc, written) : spell(written, fifthsHere));
+        });
+        if (!notes.length) continue;
+        if (graceTag) {
+          if (!graceTag.endsWith('after')) (pend.grace = pend.grace || []).push({ notes: sortNotes(notes), slash: graceTag === 'acciaccatura' });
+          continue;
         }
-        if (!ev.notes.length) continue;
-        sortNotes(ev.notes);
+        if (tup && tup.v3 && !kid(ch, 'Tuplet')) tup = null;
+        const ev = { rest: false, dur: TYPE_TICKS[txt(ch, 'durationType')] || 480, dots: Math.min(2, +txt(ch, 'dots') || 0), notes: sortNotes(notes) };
+        if (tup) ev.tup = { n: tup.n, of: tup.of, id: tup.id };
+        for (const nEl of kids(ch, 'Note')) {
+          if (kid(nEl, 'Tie') || kids(nEl, 'Spanner').some((s) => s.getAttribute('type') === 'Tie' && kid(s, 'next'))) ev.tie = true;
+          const fg = kid(nEl, 'Fingering');
+          if (fg && !ev.fing) ev.fing = plain(kid(fg, 'text') ? kid(fg, 'text').innerHTML || '' : '');
+        }
         const arts = [];
         kids(ch, 'Articulation').forEach((a) => {
           const s = txt(a, 'subtype');
-          if (/Staccat/.test(s)) arts.push('stacc');
+          if (/Staccatissimo/.test(s)) arts.push('stacciss');
+          else if (/Staccat/.test(s)) arts.push('stacc');
           else if (/Accent/.test(s)) arts.push('acc');
           else if (/Tenuto/.test(s)) arts.push('ten');
           else if (/Marcato/.test(s)) arts.push('marc');
+          else if (/Trill/.test(s) && !/Short/.test(s)) arts.push('tr');
+          else if (/ShortTrill|Prall|InvertedMordent/.test(s)) arts.push('prall');
+          else if (/Mordent/.test(s)) arts.push('mord');
+          else if (/Turn/.test(s)) arts.push('turn');
+          else if (/UpBow/.test(s)) arts.push('up');
+          else if (/DownBow/.test(s)) arts.push('down');
+          else if (/Fermata/.test(s)) arts.push('ferm');
         });
         if (pend.ferm) { arts.push('ferm'); delete pend.ferm; }
         if (arts.length) ev.art = arts;
+        const trem = kid(ch, 'Tremolo');
+        if (trem) { const ts = txt(trem, 'subtype'); ev.trem = ts.includes('32') ? 3 : ts.includes('16') ? 2 : 1; }
+        if (kid(ch, 'Arpeggio')) ev.arp = true;
         const ly = kid(ch, 'Lyrics');
         if (ly) { const syl = txt(ly, 'syllabic'); ev.lyric = txt(ly, 'text') + (syl === 'begin' || syl === 'middle' ? '-' : ''); }
-        if (pend.dyn) { ev.dyn = pend.dyn; delete pend.dyn; }
-        if (pend.harm) { ev.harm = pend.harm; delete pend.harm; }
-        evs.push(ev);
+        for (const sp of kids(ch, 'Spanner')) spanner(sp, abs, g, v, m);
+        for (const k of ['dyn', 'harm', 'text', 'grace']) if (pend[k]) { ev[k] = pend[k]; delete pend[k]; }
+        evs.push(ev); t += evLen(ev);
       }
     }
-    if (!evs.length || (evs.length === 1 && evs[0].mr)) return [measureRest(score)];
-    return fitMeasure(score, evs.filter((e) => !e.mr));
+    return evs;
+  }
+
+  function spanner(el, abs, g, v, m) {
+    const type = el.getAttribute('type');
+    const map = { Slur: 'slur', HairPin: 'hairpin', Ottava: 'ottava', Pedal: 'ped', Volta: 'volta' };
+    const kind = map[type];
+    if (!kind) return;
+    const nx = kid(el, 'next');
+    if (!nx) return; // é a ponta final; a inicial já foi registrada
+    const loc = kid(nx, 'location');
+    const dm = +txt(loc, 'measures') || 0;
+    const df = frac(txt(loc, 'fractions'));
+    if (kind === 'volta') {
+      const vo = kid(el, 'Volta');
+      const lab = plain(txt(vo, 'beginText')) || ((txt(vo, 'endings') || '1').split(',').join('.') + '.');
+      if (g === 0) for (let k = 0; k < Math.max(1, dm); k++) { setMprop(score, m + k, 'volta', lab); if (k === 0) setMprop(score, m, 'voltaNew', true); }
+      return;
+    }
+    const end = abs + dm * mlen + df * 1920;
+    let tp = kind;
+    if (kind === 'hairpin') { const hp = kid(el, 'HairPin'); tp = ['1', '3'].includes(txt(hp, 'subtype')) ? 'dim' : 'cresc'; }
+    if (kind === 'ottava') { const ot = kid(el, 'Ottava'); const s = txt(ot, 'subtype'); tp = /vb|8b|down|1|3/.test(s) && !/8va/.test(s) ? '8vb' : '8va'; }
+    pendingSpanners.push({ type: tp, g, v, a: abs, b: end, segment: kind !== 'slur' });
   }
 }
+
+const TEMPO_RE = /^(grave|largo|larghetto|lento|adagio|andante|andantino|moderato|allegretto|allegro|vivace|presto|prestissimo|a tempo|tempo i|rit|accel)/i;
+function frac(s) { if (!s) return 0; const [a, b] = s.split('/').map(Number); return b ? a / b : +a || 0; }
+function plain(html) { const d = document.createElement('div'); d.innerHTML = String(html).replace(/<sym>[^<]*<\/sym>/g, ''); return d.textContent.replace(/\s+/g, ' ').trim(); }
 
 // ---------------- MIDI ----------------
 export function fromMIDI(buf) {

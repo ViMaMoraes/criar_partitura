@@ -1,15 +1,23 @@
 // Desenho da partitura com VexFlow + mapa de posições para clique/toque.
-import { DUR_VF, evLen, measureLen, keyAlter, staffList, measureCount, diatonic, fromDiatonic, eventsWithTicks, staffFifths } from './model.js';
+import {
+  DUR_VF, measureLen, keyAlter, staffList, measureCount, diatonic, fromDiatonic, eventsWithTicks, staffFifths,
+  voicesIn, clefAt, mprops,
+} from './model.js';
 
 const VF = () => window.Vex.Flow;
 const KEY_NAMES = ['Cb', 'Gb', 'Db', 'Ab', 'Eb', 'Bb', 'F', 'C', 'G', 'D', 'A', 'E', 'B', 'F#', 'C#'];
 const REST_KEY = { treble: 'b/4', treble8: 'b/4', bass: 'd/3', alto: 'c/4', tenor: 'a/3', percussion: 'b/4' };
+const REST_UP = { treble: 'e/5', treble8: 'e/5', bass: 'g/3', alto: 'f/4', tenor: 'd/4', percussion: 'e/5' };
+const REST_DOWN = { treble: 'g/4', treble8: 'g/4', bass: 'b/2', alto: 'a/3', tenor: 'f/3', percussion: 'g/4' };
 // Posição diatônica da linha superior de cada clave (escrita).
 const TOP_DIA = { treble: 38, treble8: 38, bass: 26, alto: 32, tenor: 30, percussion: 38 };
 const ACC = { '-2': 'bb', '-1': 'b', 0: 'n', 1: '#', 2: '##' };
-const ART = { stacc: 'a.', acc: 'a>', ten: 'a-', marc: 'a^', ferm: 'a@a' };
-const SEL = '#1a73e8';
+const ART = { stacc: 'a.', acc: 'a>', ten: 'a-', marc: 'a^', ferm: 'a@a', stacciss: 'av', up: 'a|', down: 'am' };
+const ORN = { tr: 'tr', mord: 'mordent', prall: 'mordent_inverted', turn: 'turn' };
+export const VOICE_COLORS = ['#1a73e8', '#0f9d58', '#e67c00', '#9334e6'];
+const SEL = VOICE_COLORS[0];
 const SVGNS = 'http://www.w3.org/2000/svg';
+const JUMPS = { 'D.C.': 'DC', 'D.C. al Fine': 'DC_AL_FINE', 'D.C. al Coda': 'DC_AL_CODA', 'D.S.': 'DS', 'D.S. al Fine': 'DS_AL_FINE', 'D.S. al Coda': 'DS_AL_CODA', Fine: 'FINE', 'To Coda': 'TO_CODA' };
 
 const vfClef = (c) => (c === 'treble8' ? 'treble' : c);
 
@@ -28,19 +36,27 @@ function svgEl(name, attrs, parent) {
   return el;
 }
 
-// Largura mínima de um compasso, baseada no evento mais "denso" entre as pautas.
+function staffMeasures(staff, m) {
+  return voicesIn(staff, m).map((v) => ({ v, meas: v ? staff.voices[v][m] : staff.measures[m] }));
+}
+
+// Largura mínima de um compasso, baseada na voz mais "densa".
 function measureMinWidth(score, staves, m) {
   let w = 0;
   for (const { staff } of staves) {
-    let sw = 0;
-    for (const ev of staff.measures[m]) {
-      if (ev.mr) { sw += 60; continue; }
-      const base = ev.dur >= 960 ? 46 : ev.dur >= 480 ? 38 : ev.dur >= 240 ? 32 : 28;
-      sw += base + (ev.dots ? 8 : 0) + (ev.notes.some((n) => n.alter) ? 10 : 0) + (ev.lyric ? Math.max(0, ev.lyric.length * 7 - base) : 0);
+    for (const { meas } of staffMeasures(staff, m)) {
+      let sw = 0;
+      for (const ev of meas) {
+        if (ev.mr) { sw += 60; continue; }
+        const base = ev.dur >= 960 ? 46 : ev.dur >= 480 ? 38 : ev.dur >= 240 ? 32 : 28;
+        sw += base + (ev.dots ? 8 : 0) + (ev.notes.some((n) => n.alter) ? 10 : 0) + (ev.grace ? 18 * ev.grace.length : 0) +
+          (ev.lyric ? Math.max(0, ev.lyric.length * 7 - base) : 0) + (ev.arp ? 10 : 0);
+      }
+      w = Math.max(w, sw);
     }
-    w = Math.max(w, sw);
   }
-  return w + 24;
+  const p = mprops(score, m);
+  return w + 24 + (p.key != null && m > 0 ? 50 : 0) + (staves.some(({ staff }) => staff.clefCh && staff.clefCh[m] && m > 0) ? 30 : 0) + (p.repStart ? 10 : 0) + (p.repEnd ? 10 : 0);
 }
 
 export function renderScore(el, score, opts) {
@@ -48,13 +64,12 @@ export function renderScore(el, score, opts) {
   const zoom = opts.zoom || 1;
   const W = Math.max(560, Math.floor((opts.width || el.clientWidth || 900) / zoom));
   const only = opts.only != null && score.parts[opts.only] ? opts.only : null;
-  // pautas visíveis (g = índice global da pauta, usado na edição)
-  const staves = staffList(score).map((x, g) => ({ ...x, g, fifths: staffFifths(score, x.part) })).filter((x) => only == null || x.p === only);
+  const staves = staffList(score).map((x, g) => ({ ...x, g })).filter((x) => only == null || x.p === only);
   const parts = only == null ? score.parts : [score.parts[only]];
   const nM = measureCount(score);
   const mlen = measureLen(score);
   const timeStr = `${score.timeNum}/${score.timeDen}`;
-  const maxFifths = Math.max(...staves.map((x) => Math.abs(x.fifths)));
+  const maxFifths = Math.max(...staves.map((x) => Math.abs(staffFifths(score, x.part, 0))), 2);
 
   const showNames = only == null;
   const longName = Math.max(0, ...parts.map((p) => p.name.length));
@@ -64,7 +79,8 @@ export function renderScore(el, score, opts) {
   const begW = (m) => 38 + maxFifths * 10 + (m === 0 ? 30 : 0) + 6;
 
   // --- unidades: compasso normal ou pausa de vários compassos (só nas partes) ---
-  const emptyMeasure = (m) => staves.every(({ staff }) => staff.measures[m].length === 1 && staff.measures[m][0].mr && !staff.measures[m][0].dyn && !staff.measures[m][0].harm);
+  const breaksMM = (m) => { const p = mprops(score, m); return p.repStart || p.repEnd || p.volta || p.jump || p.marker || p.reh || p.bpm || p.tempoText || p.key != null || p.bar; };
+  const emptyMeasure = (m) => staves.every(({ staff }) => voicesIn(staff, m).length === 1 && staff.measures[m].length === 1 && staff.measures[m][0].mr && !staff.measures[m][0].dyn && !staff.measures[m][0].text) && !breaksMM(m);
   const units = [];
   for (let m = 0; m < nM; m++) {
     const prev = units[units.length - 1];
@@ -81,6 +97,7 @@ export function renderScore(el, score, opts) {
   for (const u of units) {
     let w = unitW(u) + (cur && cur.units.length ? 0 : begW(u.ms[0]));
     if (cur && cur.sum + w > cur.avail && cur.units.length) cur = null;
+    if (cur && mprops(score, u.ms[0]).brk) cur = null; // quebra de linha manual
     if (!cur) {
       const left = systems.length === 0 ? leftFirst : leftOther;
       cur = { units: [], measures: [], widths: [], sum: 0, avail: W - left - right, left };
@@ -96,17 +113,20 @@ export function renderScore(el, score, opts) {
   });
 
   // --- posições verticais ---
-  const hasLyrics = staves.map(({ staff }) => staff.measures.some((ms) => ms.some((e) => e.lyric)));
-  const hasDyn = staves.map(({ staff }) => staff.measures.some((ms) => ms.some((e) => e.dyn)));
+  const anyEv = (staff, fn) => [staff.measures, ...Object.values(staff.voices || {})].some((tr) => tr.some((ms) => ms.some(fn)));
+  const hasLyrics = staves.map(({ staff }) => anyEv(staff, (e) => e.lyric));
+  const hasDyn = staves.map(({ staff }) => anyEv(staff, (e) => e.dyn));
+  const hasHair = staves.map(({ g }) => (score.spanners || []).some((sp) => sp.g === g && ['cresc', 'dim', 'ped', '8vb'].includes(sp.type)));
+  const topOf = (m) => { const p = mprops(score, m); return m === 0 || p.volta || p.reh || p.bpm || p.tempoText || p.jump || p.marker; };
   let y = score.title || score.composer || only != null ? 120 : 30;
   for (const s of systems) {
     s.staffY = [];
     s.y0 = y;
-    y += 30;
+    y += 30 + (s.measures.some(topOf) ? 34 : 0);
     staves.forEach(({ s: si, part }, li) => {
       s.staffY[li] = y;
       const nextSamePart = si < part.staves.length - 1;
-      y += (nextSamePart ? 75 : 95) + (hasLyrics[li] ? 26 : 0) + (hasDyn[li] ? 14 : 0) + (hasLyrics[li] && hasDyn[li] ? 10 : 0);
+      y += (nextSamePart ? 80 : 100) + (hasLyrics[li] ? 26 : 0) + (hasDyn[li] || hasHair[li] ? 16 : 0) + (hasLyrics[li] && (hasDyn[li] || hasHair[li]) ? 10 : 0);
     });
     y += 20;
     s.y1 = y;
@@ -128,17 +148,26 @@ export function renderScore(el, score, opts) {
 
   // Cabeçalho
   const serif = 'Georgia, serif';
-  if (score.title) svgEl('text', { x: W / 2, y: 50, 'text-anchor': 'middle', 'font-family': serif, 'font-size': 30, fill: '#111' }, svg).textContent = score.title;
-  if (score.subtitle) svgEl('text', { x: W / 2, y: 76, 'text-anchor': 'middle', 'font-family': serif, 'font-size': 16, fill: '#333' }, svg).textContent = score.subtitle;
-  if (score.composer) svgEl('text', { x: W - right, y: 100, 'text-anchor': 'end', 'font-family': serif, 'font-size': 14, fill: '#222' }, svg).textContent = score.composer;
-  if (only != null) svgEl('text', { x: leftFirst, y: 40, 'font-family': serif, 'font-size': 17, 'font-weight': 'bold', fill: '#111' }, svg).textContent = parts[0].name;
-  else if (score.lyricist) svgEl('text', { x: leftFirst, y: 100, 'font-family': serif, 'font-size': 13, fill: '#222' }, svg).textContent = score.lyricist;
+  const txt = (attrs, s) => { svgEl('text', { fill: '#111', stroke: 'none', 'font-family': serif, ...attrs }, svg).textContent = s; };
+  if (score.title) txt({ x: W / 2, y: 50, 'text-anchor': 'middle', 'font-size': 30 }, score.title);
+  if (score.subtitle) txt({ x: W / 2, y: 76, 'text-anchor': 'middle', 'font-size': 16, fill: '#333' }, score.subtitle);
+  if (score.composer) txt({ x: W - right, y: 100, 'text-anchor': 'end', 'font-size': 14 }, score.composer);
+  if (only != null) txt({ x: leftFirst, y: 40, 'font-size': 17, 'font-weight': 'bold' }, parts[0].name);
+  else if (score.lyricist) txt({ x: leftFirst, y: 100, 'font-size': 13 }, score.lyricist);
 
   const layout = { W, H, zoom, boxes: [], systems, cols: [], svg, only };
-  const seqRefs = staves.map(() => []); // para ligaduras
+  const seq = {}; // `${g}:${v}` -> [{ev, note, sys, m, t}] para ligaduras e linhas
   const sel = opts.sel;
-  const isSel = (g, m, t) => sel && sel.g === g && sel.m === m && sel.t === t;
+  const isSel = (g, v, m, t) => sel && sel.g === g && (sel.v || 0) === v && sel.m === m && Math.abs(sel.t - t) < 0.01;
   const inRange = (g, m) => opts.range && g >= opts.range.g0 && g <= opts.range.g1 && m >= opts.range.m0 && m <= opts.range.m1;
+  const voltaType = (m) => {
+    const lab = mprops(score, m).volta;
+    if (!lab) return null;
+    const prev = m > 0 && mprops(score, m - 1).volta === lab && !mprops(score, m).voltaNew;
+    const next = m < nM - 1 && mprops(score, m + 1).volta === lab && !mprops(score, m + 1).voltaNew;
+    const T = vf.Volta.type;
+    return { lab, type: prev && next ? T.MID : prev ? T.END : next ? T.BEGIN : T.BEGIN_END };
+  };
 
   systems.forEach((sys, si) => {
     let x = sys.left;
@@ -147,15 +176,39 @@ export function renderScore(el, score, opts) {
       const m = u.ms[0], mLast = u.ms[u.ms.length - 1];
       const w = sys.widths[k];
       const first = k === 0;
-      const vstaves = staves.map(({ staff, fifths }, li) => {
+      const p = mprops(score, m), pl = mprops(score, mLast);
+      const vstaves = staves.map(({ staff, part }, li) => {
         const st = new vf.Stave(x, sys.staffY[li], w);
+        const clef = clefAt(staff, m);
+        const f = staffFifths(score, part, m);
         if (first) {
-          if (staff.clef === 'treble8') st.addClef('treble', 'default', '8vb'); else st.addClef(vfClef(staff.clef));
-          if (fifths) st.addKeySignature(KEY_NAMES[fifths + 7]);
+          if (clef === 'treble8') st.addClef('treble', 'default', '8vb'); else st.addClef(vfClef(clef));
+          if (f) st.addKeySignature(KEY_NAMES[f + 7]);
+        } else {
+          if (clefAt(staff, m - 1) !== clef) st.addClef(vfClef(clef), 'small', clef === 'treble8' ? '8vb' : undefined);
+          const pf = staffFifths(score, part, m - 1);
+          if (p.key != null && pf !== f) st.addKeySignature(KEY_NAMES[f + 7], KEY_NAMES[pf + 7]);
         }
         if (m === 0) st.addTimeSignature(timeStr);
-        if (mLast === nM - 1) st.setEndBarType(vf.Barline.type.END);
-        if (first && li === 0 && m > 0) st.setMeasure(m + 1);
+        if (p.repStart) st.setBegBarType(vf.Barline.type.REPEAT_BEGIN);
+        if (pl.repEnd) st.setEndBarType(vf.Barline.type.REPEAT_END);
+        else if (mLast === nM - 1 || pl.bar === 'final') st.setEndBarType(vf.Barline.type.END);
+        else if (pl.bar === 'double') st.setEndBarType(vf.Barline.type.DOUBLE);
+        if (li === 0) {
+          if (first && m > 0) st.setMeasure(m + 1);
+          const vt = voltaType(m);
+          if (vt) st.setVoltaType(vt.type, vt.lab, -5);
+          if (p.reh) st.setSection(p.reh, -38, 0, 16, true);
+          if (p.tempoText || p.bpm || (m === 0 && !score.hideTempo)) {
+            const tempo = {};
+            if (p.tempoText) tempo.name = p.tempoText;
+            if (p.bpm || m === 0) { tempo.duration = 'q'; tempo.bpm = p.bpm || score.tempo; }
+            st.setTempo(tempo, -24);
+          }
+          if (p.marker === 'segno') st.setRepetitionType(vf.Repetition.type.SEGNO_LEFT, 0);
+          if (p.marker === 'coda') st.setRepetitionType(vf.Repetition.type.CODA_LEFT, 0);
+          if (pl.jump && JUMPS[pl.jump]) st.setRepetitionType(vf.Repetition.type[JUMPS[pl.jump]], 0);
+        }
         return st;
       });
       if (first) firstStaves.push(...vstaves);
@@ -179,13 +232,12 @@ export function renderScore(el, score, opts) {
       }
 
       if (u.mm) {
-        // pausa de vários compassos
-        staves.forEach(({ g }, li) => {
+        staves.forEach(({ g, staff }, li) => {
           const mmr = new vf.MultiMeasureRest(u.ms.length, { number_of_measures: u.ms.length });
-          if (inRange(g, m) || isSel(g, m, 0)) mmr.setStyle({ fillStyle: SEL, strokeStyle: SEL });
+          if (inRange(g, m) || isSel(g, 0, m, 0)) mmr.setStyle({ fillStyle: SEL, strokeStyle: SEL });
           mmr.setStave(vstaves[li]).setContext(ctx).draw();
-          const ev = staves[li].staff.measures[m][0];
-          layout.boxes.push({ g, m, x0: x, x1: x + w, startX, top: vstaves[li].getYForLine(0), bot: vstaves[li].getYForLine(4), clef: staves[li].staff.clef, fifths: staves[li].fifths, events: [{ t: 0, len: mlen, x: startX, ys: [], ev }] });
+          const ev = staff.measures[m][0];
+          layout.boxes.push({ g, m, x0: x, x1: x + w, startX, top: vstaves[li].getYForLine(0), bot: vstaves[li].getYForLine(4), clef: clefAt(staff, m), fifths: staffFifths(score, staves[li].part, m), events: [{ t: 0, v: 0, len: mlen, x: startX, ys: [], ev }] });
         });
         const col = { m, x0: x, x1: x + w, y0: vstaves[0].getYForLine(0) - 20, y1: vstaves[vstaves.length - 1].getYForLine(4) + 20, ticks: [[0, startX]], sys: si, mlen };
         u.ms.forEach((mm, j) => { layout.cols[mm] = { ...col, m: mm, x0: x + (w * j) / u.ms.length, x1: x + (w * (j + 1)) / u.ms.length, ticks: [[0, x + (w * j) / u.ms.length + 5]] }; });
@@ -193,83 +245,127 @@ export function renderScore(el, score, opts) {
         return;
       }
 
-      // notas
-      const voices = [], allBeams = [], perStaff = [];
-      staves.forEach(({ staff, g, fifths }) => {
-        const clef = vfClef(staff.clef);
+      // notas (todas as vozes de todas as pautas)
+      const allVoices = [], allBeams = [], allTuplets = [], perStaff = [];
+      const formatter = new vf.Formatter();
+      staves.forEach(({ staff, g, part }, li) => {
+        const clefName = clefAt(staff, m);
+        const clef = vfClef(clefName);
+        const fifths = staffFifths(score, part, m);
         const accState = {};
-        const evs = eventsWithTicks(staff.measures[m]);
-        const notes = evs.map(({ ev, t }) => {
-          let n;
-          if (ev.rest) {
-            n = new vf.StaveNote({ keys: [REST_KEY[staff.clef] || 'b/4'], duration: (ev.mr ? 'w' : DUR_VF[ev.dur] + 'd'.repeat(ev.dots)) + 'r', clef, align_center: !!ev.mr });
-          } else {
-            const keys = ev.notes.map((p) => `${p.step.toLowerCase()}/${p.oct}`);
-            n = new vf.StaveNote({ keys, duration: DUR_VF[ev.dur] + 'd'.repeat(ev.dots), clef, auto_stem: true });
-            ev.notes.forEach((p, idx) => {
-              const kk = p.step + p.oct;
-              const curA = kk in accState ? accState[kk] : keyAlter(p.step, fifths);
-              if (p.alter !== curA) n.addModifier(new vf.Accidental(ACC[p.alter]), idx);
-              accState[kk] = p.alter;
-            });
-            (ev.art || []).forEach((a) => {
-              if (!ART[a]) return;
-              const art = new vf.Articulation(ART[a]);
-              if (a === 'ferm') art.setPosition(vf.Modifier.Position.ABOVE);
-              n.addModifier(art, 0);
-            });
-          }
-          if (ev.dots && !ev.mr) vf.Dot.buildAndAttach([n], { all: true });
-          if (ev.harm) n.addModifier(new vf.Annotation(ev.harm).setFont('Arial', 14, 'bold').setVerticalJustification(vf.Annotation.VerticalJustify.TOP), 0);
-          if (isSel(g, m, t) || inRange(g, m)) {
-            if (isSel(g, m, t) && sel.n != null && !ev.rest && ev.notes[sel.n]) n.setKeyStyle(sel.n, { fillStyle: SEL, strokeStyle: SEL });
-            else n.setStyle({ fillStyle: SEL, strokeStyle: SEL });
-          }
-          return n;
+        const vlist = staffMeasures(staff, m);
+        const multi = vlist.length > 1;
+        const staffVoices = [];
+        const items = [];
+        vlist.forEach(({ v, meas }) => {
+          const evs = eventsWithTicks(meas);
+          const dir = multi ? (v % 2 === 0 ? 1 : -1) : 0;
+          const notes = evs.map(({ ev, t }) => {
+            let n;
+            if (ev.rest) {
+              const key = multi ? (dir > 0 ? REST_UP : REST_DOWN)[clefName] : REST_KEY[clefName];
+              n = new vf.StaveNote({ keys: [key || 'b/4'], duration: (ev.mr ? 'w' : DUR_VF[ev.dur] + 'd'.repeat(ev.dots)) + 'r', clef, align_center: !!ev.mr && !multi });
+            } else {
+              const keys = ev.notes.map((q) => `${q.step.toLowerCase()}/${q.oct}`);
+              const o = { keys, duration: DUR_VF[ev.dur] + 'd'.repeat(ev.dots), clef };
+              if (dir) o.stem_direction = dir; else o.auto_stem = true;
+              n = new vf.StaveNote(o);
+              ev.notes.forEach((q, idx) => {
+                const kk = q.step + q.oct;
+                const curA = kk in accState ? accState[kk] : keyAlter(q.step, fifths);
+                if (q.alter !== curA) n.addModifier(new vf.Accidental(ACC[q.alter]), idx);
+                accState[kk] = q.alter;
+              });
+              (ev.art || []).forEach((a) => {
+                if (ART[a]) {
+                  const art = new vf.Articulation(ART[a]);
+                  if (a === 'ferm' || a === 'up' || a === 'down') art.setPosition(vf.Modifier.Position.ABOVE);
+                  n.addModifier(art, 0);
+                } else if (ORN[a]) n.addModifier(new vf.Ornament(ORN[a]), 0);
+              });
+              if (ev.trem) n.addModifier(new vf.Tremolo(ev.trem), 0);
+              if (ev.arp) n.addModifier(new vf.Stroke(vf.Stroke.Type.ARPEGGIO_DIRECTIONLESS), 0);
+              if (ev.grace && ev.grace.length) {
+                const gns = ev.grace.map((gr) => new vf.GraceNote({ keys: gr.notes.map((q) => `${q.step.toLowerCase()}/${q.oct}`), duration: '8', slash: gr.slash !== false, clef }));
+                gns.forEach((gn, i) => ev.grace[i].notes.forEach((q, idx) => { if (q.alter !== keyAlter(q.step, fifths)) gn.addModifier(new vf.Accidental(ACC[q.alter]), idx); }));
+                const grp = new vf.GraceNoteGroup(gns, true);
+                if (gns.length > 1) grp.beamNotes();
+                n.addModifier(grp, 0);
+              }
+            }
+            if (ev.dots && !ev.mr) vf.Dot.buildAndAttach([n], { all: true });
+            if (ev.fing) n.addModifier(new vf.Annotation(ev.fing).setFont('Arial', 10).setVerticalJustification(vf.Annotation.VerticalJustify.TOP), 0);
+            if (ev.harm) n.addModifier(new vf.Annotation(ev.harm).setFont('Arial', 14, 'bold').setVerticalJustification(vf.Annotation.VerticalJustify.TOP), 0);
+            if (ev.text) n.addModifier(new vf.Annotation(ev.text).setFont('Times New Roman', 14, 'normal', 'italic').setVerticalJustification(vf.Annotation.VerticalJustify.TOP), 0);
+            const color = VOICE_COLORS[v] || SEL;
+            if (isSel(g, v, m, t) || inRange(g, m)) {
+              if (isSel(g, v, m, t) && sel.n != null && !ev.rest && ev.notes[sel.n]) n.setKeyStyle(sel.n, { fillStyle: color, strokeStyle: color });
+              else n.setStyle({ fillStyle: color, strokeStyle: color });
+            }
+            return n;
+          });
+          // quiálteras
+          const groups = {};
+          evs.forEach(({ ev }, i) => { if (ev.tup) (groups[ev.tup.id] = groups[ev.tup.id] || { tup: ev.tup, notes: [] }).notes.push(notes[i]); });
+          Object.values(groups).forEach((gp) => {
+            try { allTuplets.push(new vf.Tuplet(gp.notes, { num_notes: gp.tup.n, notes_occupied: gp.tup.of, bracketed: true, location: dir < 0 ? -1 : 1 })); } catch (e) { /* ignora */ }
+          });
+          const voice = new vf.Voice({ num_beats: score.timeNum, beat_value: score.timeDen }).setMode(vf.Voice.Mode.SOFT);
+          voice.addTickables(notes);
+          try {
+            const bcfg = { groups: vf.Beam.getDefaultBeamGroups(timeStr) };
+            if (multi) bcfg.maintain_stem_directions = true;
+            allBeams.push(...vf.Beam.generateBeams(notes.filter((nn, i) => !evs[i].ev.mr), bcfg));
+          } catch (e) { /* sem barras de colcheia */ }
+          staffVoices.push(voice);
+          items.push({ v, notes, evs });
         });
-        const voice = new vf.Voice({ num_beats: score.timeNum, beat_value: score.timeDen }).setMode(vf.Voice.Mode.SOFT);
-        voice.addTickables(notes);
-        let beams = [];
-        try { beams = vf.Beam.generateBeams(notes.filter((n, i) => !evs[i].ev.mr), { groups: vf.Beam.getDefaultBeamGroups(timeStr) }); } catch (e) { beams = []; }
-        voices.push(voice); allBeams.push(...beams);
-        perStaff.push({ notes, evs });
+        formatter.joinVoices(staffVoices);
+        allVoices.push(...staffVoices.map((vo) => ({ vo, li })));
+        perStaff.push({ items, li });
       });
       const width = Math.max(20, vstaves[0].getNoteEndX() - startX - 12);
-      new vf.Formatter().format(voices, width);
-      voices.forEach((v, li) => v.draw(ctx, vstaves[li]));
+      formatter.format(allVoices.map((a) => a.vo), width);
+      allVoices.forEach(({ vo, li }) => vo.draw(ctx, vstaves[li]));
       allBeams.forEach((b) => b.setContext(ctx).draw());
+      allTuplets.forEach((t) => t.setContext(ctx).draw());
 
       // dinâmicas e letra em linhas fixas abaixo da pauta
-      perStaff.forEach(({ notes, evs }, li) => {
+      perStaff.forEach(({ items, li }) => {
         const bot = vstaves[li].getYForLine(4);
         const g = staves[li].g;
-        evs.forEach(({ ev, t }, i) => {
+        items.forEach(({ v, notes, evs }) => evs.forEach(({ ev, t }, i) => {
           if (!ev.dyn && !ev.lyric) return;
           let cx;
           try { cx = notes[i].getAbsoluteX() + notes[i].getGlyphWidth() / 2; } catch (e) { cx = startX; }
-          const color = isSel(g, m, t) ? SEL : '#111';
-          if (ev.dyn) svgEl('text', { x: cx, y: bot + 34, 'text-anchor': 'middle', 'font-family': 'Times New Roman, serif', 'font-style': 'italic', 'font-weight': 'bold', 'font-size': 17, fill: color }, svg).textContent = ev.dyn;
-          if (ev.lyric) svgEl('text', { x: cx, y: bot + (hasDyn[li] ? 56 : 36), 'text-anchor': 'middle', 'font-family': 'Arial, sans-serif', 'font-size': 13, fill: color }, svg).textContent = ev.lyric;
-        });
+          const color = isSel(g, v, m, t) ? VOICE_COLORS[v] : '#111';
+          if (ev.dyn) svgEl('text', { x: cx, y: bot + 36, 'text-anchor': 'middle', 'font-family': 'Times New Roman, serif', 'font-style': 'italic', 'font-weight': 'bold', 'font-size': 17, fill: color, stroke: 'none' }, svg).textContent = ev.dyn;
+          if (ev.lyric) svgEl('text', { x: cx, y: bot + (hasDyn[li] || hasHair[li] ? 60 : 38), 'text-anchor': 'middle', 'font-family': 'Arial, sans-serif', 'font-size': 13, fill: color, stroke: 'none' }, svg).textContent = ev.lyric;
+        }));
       });
 
       // mapa de posições
       const col = { m, x0: x, x1: x + w, y0: vstaves[0].getYForLine(0) - 20, y1: vstaves[vstaves.length - 1].getYForLine(4) + 20, ticks: [], sys: si, mlen };
       const tickX = new Map();
-      perStaff.forEach(({ notes, evs }, li) => {
-        layout.boxes.push({
-          g: staves[li].g, m, x0: x, x1: x + w, startX, top: vstaves[li].getYForLine(0), bot: vstaves[li].getYForLine(4), clef: staves[li].staff.clef, fifths: staves[li].fifths,
-          events: evs.map(({ ev, t, len }, i) => {
+      perStaff.forEach(({ items, li }) => {
+        const g = staves[li].g;
+        const events = [];
+        items.forEach(({ v, notes, evs }) => {
+          const key = `${g}:${v}`;
+          seq[key] = seq[key] || [];
+          evs.forEach(({ ev, t, len }, i) => {
             let nx;
             try { nx = notes[i].getAbsoluteX(); } catch (e) { nx = startX; }
             if (ev.mr) nx = startX;
-            if (!tickX.has(t)) tickX.set(t, nx);
+            const tk = Math.round(t);
+            if (!tickX.has(tk) || nx < tickX.get(tk)) tickX.set(tk, nx);
             let ys = [];
             try { ys = notes[i].getYs(); } catch (e) { /* noop */ }
-            seqRefs[li].push({ ev, note: notes[i], sys: si });
-            return { t, len, x: nx, ys, ev };
-          }),
+            seq[key].push({ ev, note: notes[i], sys: si, m, t });
+            events.push({ t, v, len, x: nx, ys, ev });
+          });
         });
+        layout.boxes.push({ g, m, x0: x, x1: x + w, startX, top: vstaves[li].getYForLine(0), bot: vstaves[li].getYForLine(4), clef: clefAt(staves[li].staff, m), fifths: staffFifths(score, staves[li].part, m), events });
       });
       col.ticks = [...tickX.entries()].sort((a, b) => a[0] - b[0]);
       layout.cols[m] = col;
@@ -282,20 +378,20 @@ export function renderScore(el, score, opts) {
       parts.forEach((part) => {
         const n = part.staves.length;
         const yTop = firstStaves[g].getYForLine(0), yBot = firstStaves[g + n - 1].getYForLine(4);
-        svgEl('text', { x: sys.left - (n > 1 ? 24 : 18), y: (yTop + yBot) / 2 + 4, 'text-anchor': 'end', 'font-family': 'Arial, sans-serif', 'font-size': 12, fill: '#222' }, svg).textContent = si === 0 ? part.name : part.abbr;
+        svgEl('text', { x: sys.left - (n > 1 ? 24 : 18), y: (yTop + yBot) / 2 + 4, 'text-anchor': 'end', 'font-family': 'Arial, sans-serif', 'font-size': 12, fill: '#222', stroke: 'none' }, svg).textContent = si === 0 ? part.name : part.abbr;
         g += n;
       });
     }
   });
 
   // ligaduras de prolongamento
-  seqRefs.forEach((seq) => {
-    for (let i = 0; i < seq.length - 1; i++) {
-      const a = seq[i], b = seq[i + 1];
+  Object.values(seq).forEach((list) => {
+    for (let i = 0; i < list.length - 1; i++) {
+      const a = list[i], b = list[i + 1];
       if (!a.ev.tie || a.ev.rest || b.ev.rest) continue;
       const fi = [], li = [];
-      a.ev.notes.forEach((p, ia) => {
-        const ib = b.ev.notes.findIndex((q) => q.step === p.step && q.oct === p.oct);
+      a.ev.notes.forEach((q, ia) => {
+        const ib = b.ev.notes.findIndex((r) => r.step === q.step && r.oct === q.oct);
         if (ib >= 0) { fi.push(ia); li.push(ib); }
       });
       if (!fi.length) continue;
@@ -307,6 +403,46 @@ export function renderScore(el, score, opts) {
         }
       } catch (e) { /* ignora ligadura inválida */ }
     }
+  });
+
+  // linhas: ligadura de expressão, crescendo/diminuendo, 8va/8vb, pedal
+  const posKey = (p) => p.m * 100000 + p.t;
+  (score.spanners || []).forEach((sp) => {
+    const list = seq[`${sp.g}:${sp.v || 0}`];
+    if (!list || !list.length) return;
+    const a = posKey(sp.a), b = posKey(sp.b);
+    const inside = list.filter((e) => posKey(e) >= a - 0.01 && posKey(e) <= b + 0.01 && !(sp.type === 'slur' && e.ev.rest));
+    if (!inside.length) return;
+    const bySys = [];
+    inside.forEach((e) => { const last = bySys[bySys.length - 1]; if (last && last.sys === e.sys) last.items.push(e); else bySys.push({ sys: e.sys, items: [e] }); });
+    const style = opts.selSpanner === sp.id ? { fillStyle: SEL, strokeStyle: SEL } : null;
+    bySys.forEach((seg) => {
+      const f = seg.items[0].note, l = seg.items[seg.items.length - 1].note;
+      try {
+        if (sp.type === 'slur') {
+          if (f === l && bySys.length === 1) return;
+          const down = f.getStemDirection && f.getStemDirection() < 0;
+          const pos = down ? vf.Curve.Position.NEAR_TOP : vf.Curve.Position.NEAR_HEAD;
+          const c = new vf.Curve(f, l, { cps: [{ x: 0, y: 12 }, { x: 0, y: 12 }], position: pos, position_end: pos });
+          if (style) c.setStyle(style);
+          c.setContext(ctx).draw();
+        } else if (sp.type === 'cresc' || sp.type === 'dim') {
+          const h = new vf.StaveHairpin({ first_note: f, last_note: l }, sp.type === 'cresc' ? vf.StaveHairpin.type.CRESC : vf.StaveHairpin.type.DECRESC);
+          h.setRenderOptions({ height: 10, y_shift: 12, left_shift_px: 0, right_shift_px: f === l ? -30 : 0 });
+          h.setPosition(vf.Modifier.Position.BELOW);
+          if (style) h.setStyle(style);
+          h.setContext(ctx).draw();
+        } else if (sp.type === '8va' || sp.type === '8vb' || sp.type === 'ped') {
+          const tb = new vf.TextBracket({
+            start: f, stop: l, text: sp.type === 'ped' ? 'Ped.' : '8', superscript: sp.type === '8va' ? 'va' : sp.type === '8vb' ? 'vb' : '',
+            position: sp.type === '8va' ? vf.TextBracketPosition.TOP : vf.TextBracketPosition.BOTTOM,
+          });
+          if (sp.type === 'ped') tb.render_options.dashed = false;
+          if (style) tb.setStyle(style);
+          tb.setContext(ctx).draw();
+        }
+      } catch (e) { /* ignora linha inválida */ }
+    });
   });
 
   layout.overlay = svgEl('g', { class: 'overlay' }, svg);
@@ -323,8 +459,17 @@ export function hitTest(layout, x, y) {
     if (y > b.top - 45 && y < b.bot + 45 && d < bestD) { best = b; bestD = d; }
   }
   if (!best) return null;
-  let ev = best.events[0];
-  for (const e of best.events) if (e.x <= x + 10) ev = e;
+  // evento mais à direita antes do toque; entre vozes, o mais próximo na vertical
+  let maxX = -Infinity;
+  for (const e of best.events) if (e.x <= x + 10 && e.x > maxX) maxX = e.x;
+  if (maxX === -Infinity) maxX = Math.min(...best.events.map((e) => e.x));
+  const cands = best.events.filter((e) => Math.abs(e.x - maxX) < 14);
+  let ev = cands[0] || best.events[0], dy = Infinity;
+  for (const e of cands) {
+    const ys = e.ys.length ? e.ys : [(best.top + best.bot) / 2];
+    const d = Math.min(...ys.map((yy) => Math.abs(yy - y)));
+    if (d < dy) { dy = d; ev = e; }
+  }
   return { box: best, ev };
 }
 
@@ -332,40 +477,44 @@ export function findBox(layout, g, m) {
   return layout.boxes.find((b) => b.g === g && b.m === m) || null;
 }
 
-export function drawCursor(layout, g, m, t) {
-  const b = findBox(layout, g, m);
-  if (!b) return null;
-  const e = b.events.find((x) => x.t === t);
-  const x = e ? e.x - 6 : b.x1 - 14;
-  const r = svgEl('rect', { x, y: b.top - 14, width: 24, height: b.bot - b.top + 28, rx: 4, fill: 'rgba(26,115,232,0.18)', stroke: SEL, 'stroke-width': 1.5, class: 'cursor' }, layout.overlay);
-  return r;
+export function xForTick(layout, m, t) {
+  const col = layout.cols[m];
+  if (!col) return null;
+  let prev = col.ticks[0] || [0, col.x0], next = null;
+  for (const tk of col.ticks) { if (tk[0] <= t + 0.01) prev = tk; else { next = tk; break; } }
+  const nx = next ? next[1] : col.x1 - 10;
+  const nt = next ? next[0] : col.mlen;
+  return prev[1] + (nx - prev[1]) * Math.min(1, (t - prev[0]) / Math.max(1, nt - prev[0]));
 }
 
-export function drawShadow(layout, hit, pitch, rest) {
+export function drawCursor(layout, g, m, t, v = 0) {
+  const b = findBox(layout, g, m);
+  if (!b) return null;
+  const e = b.events.find((x) => Math.abs(x.t - t) < 0.01 && x.v === v) || b.events.find((x) => Math.abs(x.t - t) < 0.01);
+  const xx = e ? e.x - 6 : (xForTick(layout, m, t) ?? b.x1 - 14) - 6;
+  const c = VOICE_COLORS[v] || SEL;
+  return svgEl('rect', { x: xx, y: b.top - 14, width: 24, height: b.bot - b.top + 28, rx: 4, fill: c, 'fill-opacity': 0.18, stroke: c, 'stroke-width': 1.5, class: 'cursor' }, layout.overlay);
+}
+
+export function drawShadow(layout, hit, pitch, rest, v = 0) {
   let g = layout.overlay.querySelector('.shadow');
   if (g) g.remove();
   if (!hit) return;
   g = svgEl('g', { class: 'shadow' }, layout.overlay);
   const x = hit.ev.x + 6;
-  if (rest) { svgEl('rect', { x: x - 5, y: hit.box.top + 12, width: 10, height: 16, fill: 'rgba(26,115,232,.5)' }, g); return; }
+  const c = VOICE_COLORS[v] || SEL;
+  if (rest) { svgEl('rect', { x: x - 5, y: hit.box.top + 12, width: 10, height: 16, fill: c, 'fill-opacity': 0.5 }, g); return; }
   const y = yForPitch(hit.box.clef, hit.box.top, pitch);
-  // linhas suplementares
-  for (let ly = hit.box.top - 10; ly >= y - 1; ly -= 10) svgEl('line', { x1: x - 10, x2: x + 10, y1: ly, y2: ly, stroke: 'rgba(26,115,232,.6)', 'stroke-width': 1.3 }, g);
-  for (let ly = hit.box.bot + 10; ly <= y + 1; ly += 10) svgEl('line', { x1: x - 10, x2: x + 10, y1: ly, y2: ly, stroke: 'rgba(26,115,232,.6)', 'stroke-width': 1.3 }, g);
-  svgEl('ellipse', { cx: x, cy: y, rx: 6.5, ry: 4.6, transform: `rotate(-20 ${x} ${y})`, fill: 'rgba(26,115,232,.55)' }, g);
+  for (let ly = hit.box.top - 10; ly >= y - 1; ly -= 10) svgEl('line', { x1: x - 10, x2: x + 10, y1: ly, y2: ly, stroke: c, 'stroke-opacity': 0.6, 'stroke-width': 1.3 }, g);
+  for (let ly = hit.box.bot + 10; ly <= y + 1; ly += 10) svgEl('line', { x1: x - 10, x2: x + 10, y1: ly, y2: ly, stroke: c, 'stroke-opacity': 0.6, 'stroke-width': 1.3 }, g);
+  svgEl('ellipse', { cx: x, cy: y, rx: 6.5, ry: 4.6, transform: `rotate(-20 ${x} ${y})`, fill: c, 'fill-opacity': 0.55 }, g);
 }
 
 export function drawPlayhead(layout, m, tick) {
   let line = layout.overlay.querySelector('.playhead');
   const col = layout.cols[m];
   if (!col) { if (line) line.remove(); return null; }
-  let x = col.ticks.length ? col.ticks[0][1] : col.x0;
-  let prev = col.ticks[0] || [0, col.x0];
-  let next = null;
-  for (const tk of col.ticks) { if (tk[0] <= tick) prev = tk; else { next = tk; break; } }
-  const nx = next ? next[1] : col.x1 - 10;
-  const nt = next ? next[0] : col.mlen;
-  x = prev[1] + (nx - prev[1]) * Math.min(1, (tick - prev[0]) / Math.max(1, nt - prev[0]));
+  const x = xForTick(layout, m, tick);
   if (!line) line = svgEl('rect', { class: 'playhead', width: 3, fill: 'rgba(0,160,90,.75)', rx: 1.5 }, layout.overlay);
   line.setAttribute('x', x);
   line.setAttribute('y', col.y0);

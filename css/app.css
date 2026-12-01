@@ -104,6 +104,27 @@ select.tool { font-size: 14px; border: 1px solid var(--line); background: var(--
 .sep { width: 1px; height: 28px; background: var(--line); margin: 0 4px; flex-shrink: 0; }
 
 /* ---------- área da partitura ---------- */
+.workspace { flex: 1; display: flex; min-height: 0; }
+#palettePanel {
+  width: 300px; flex-shrink: 0; background: var(--panel); border-left: 1px solid var(--line); overflow-y: auto; padding: 8px 10px 20px;
+}
+.pal-head { display: flex; align-items: center; justify-content: space-between; }
+.pal-head .btn { background: var(--panel-2); color: var(--text); }
+#palettePanel details { border-bottom: 1px solid var(--line); padding: 6px 0; }
+#palettePanel summary { cursor: pointer; font-weight: 600; padding: 6px 2px; font-size: 14px; }
+.pal-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(52px, 1fr)); gap: 4px; padding-top: 4px; }
+.pal {
+  min-height: 48px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); color: var(--text);
+  font-size: 19px; font-family: "Times New Roman", Georgia, serif; cursor: pointer; touch-action: manipulation; padding: 2px 4px;
+}
+.pal.wide { grid-column: span 2; font-size: 14px; font-style: italic; }
+.pal:hover { border-color: var(--accent); background: var(--accent-soft); }
+.pal:active { transform: scale(.96); }
+.tool.voice { min-width: 38px; font-weight: 700; color: var(--vc); border: 2px solid transparent; font-size: 17px; }
+.tool.voice.on { border-color: var(--vc); background: color-mix(in srgb, var(--vc) 15%, transparent); color: var(--vc); }
+@media (max-width: 900px) {
+  #palettePanel { position: fixed; right: 0; top: 0; bottom: 0; z-index: 40; box-shadow: var(--shadow); width: min(320px, 90vw); }
+}
 #scoreWrap {
   flex: 1; overflow: auto; position: relative; outline: none;
   touch-action: pan-x pan-y; -webkit-overflow-scrolling: touch; padding: 16px;
