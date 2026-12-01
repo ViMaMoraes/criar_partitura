@@ -1,13 +1,21 @@
-// Armazenamento local das partituras (no próprio aparelho).
+// Armazenamento das partituras no aparelho (IndexedDB) + preferências (localStorage).
 import type { Score } from './types';
+import { db } from './db';
 
 export interface LibEntry {
+  id: string;
   title: string;
   composer?: string;
   updated: number;
   instruments?: string;
 }
 
+interface Stored {
+  score: Score;
+  updated: number;
+}
+
+// ---------- preferências pequenas (zoom, painéis…) continuam no localStorage ----------
 function get<T>(k: string, d: T): T {
   try {
     const v = localStorage.getItem(k);
@@ -24,72 +32,120 @@ function set(k: string, v: unknown): boolean {
     return false;
   }
 }
-
 export const store = { get, set };
 
-export function library(): Record<string, LibEntry> {
-  return get<Record<string, LibEntry>>('mvcp-lib', {});
+// ---------- avisos de mudança (usados pela sincronização com o Drive) ----------
+type Listener = (id: string, kind: 'saved' | 'deleted') => void;
+const listeners: Listener[] = [];
+export function onChange(fn: Listener): void {
+  listeners.push(fn);
+}
+const emit = (id: string, kind: 'saved' | 'deleted') => listeners.forEach((f) => f(id, kind));
+
+// ---------- migração do localStorage (versões antigas do app) ----------
+let ready: Promise<void> | null = null;
+export function init(): Promise<void> {
+  if (ready) return ready;
+  ready = (async () => {
+    // pede ao navegador para não apagar os dados sozinho
+    try {
+      if (navigator.storage && navigator.storage.persist) await navigator.storage.persist();
+    } catch {
+      /* nem todo navegador permite */
+    }
+    if (get('mvcp-migrated-idb', false)) return;
+    const lib = get<Record<string, { updated: number }>>('mvcp-lib', {});
+    for (const id of Object.keys(lib)) {
+      const s = get<Score | null>('mvcp-score-' + id, null);
+      if (s && s.parts && !(await db.get('scores', id))) {
+        await db.set('scores', id, { score: s, updated: lib[id].updated || Date.now() } satisfies Stored);
+      }
+    }
+    // os dados antigos ficam no localStorage como cópia de segurança
+    set('mvcp-migrated-idb', true);
+  })();
+  return ready;
 }
 
-export function listScores(): (LibEntry & { id: string })[] {
-  const lib = library();
-  return Object.keys(lib)
-    .map((id) => ({ id, ...lib[id] }))
-    .sort((a, b) => b.updated - a.updated);
+export async function listScores(): Promise<LibEntry[]> {
+  await init();
+  const ids = await db.keys('scores');
+  const out: LibEntry[] = [];
+  for (const id of ids) {
+    const r = await db.get<Stored>('scores', id);
+    if (!r) continue;
+    out.push({ id, title: r.score.title, composer: r.score.composer, updated: r.updated, instruments: r.score.parts.map((p) => p.name).join(', ') });
+  }
+  return out.sort((a, b) => b.updated - a.updated);
 }
 
-export function loadScore(id: string): Score | null {
-  return get<Score | null>('mvcp-score-' + id, null);
+export async function loadScore(id: string): Promise<Score | null> {
+  await init();
+  const r = await db.get<Stored>('scores', id);
+  return r ? r.score : null;
+}
+export async function scoreUpdated(id: string): Promise<number> {
+  const r = await db.get<Stored>('scores', id);
+  return r ? r.updated : 0;
 }
 
-/** Salva a partitura e atualiza a lista. Retorna false se não houver espaço. */
-export function saveScore(score: Score): boolean {
-  const lib = library();
-  lib[score.id] = {
-    title: score.title,
-    composer: score.composer,
-    updated: Date.now(),
-    instruments: score.parts.map((p) => p.name).join(', '),
-  };
-  const ok = set('mvcp-score-' + score.id, score) && set('mvcp-lib', lib);
-  set('mvcp-current', score.id);
-  return ok;
+/** Salva a partitura. "updated" permite manter a data de uma versão baixada do Drive. */
+export async function saveScore(score: Score, updated = Date.now(), silent = false): Promise<boolean> {
+  await init();
+  try {
+    await db.set('scores', score.id, { score: JSON.parse(JSON.stringify(score)), updated } satisfies Stored);
+    set('mvcp-current', score.id);
+    if (!silent) emit(score.id, 'saved');
+    return true;
+  } catch {
+    return false;
+  }
 }
 
-export function deleteScore(id: string): void {
-  const lib = library();
-  delete lib[id];
-  set('mvcp-lib', lib);
+export async function deleteScore(id: string): Promise<void> {
+  await init();
+  await db.del('scores', id);
+  await db.del('thumbs', id);
   try {
     localStorage.removeItem('mvcp-score-' + id);
-    localStorage.removeItem('mvcp-thumb-' + id);
+    const lib = get<Record<string, unknown>>('mvcp-lib', {});
+    delete lib[id];
+    set('mvcp-lib', lib);
   } catch {
-    /* sem acesso ao armazenamento */
+    /* noop */
   }
+  emit(id, 'deleted');
 }
 
-export function getThumb(id: string): string | null {
-  try {
-    return localStorage.getItem('mvcp-thumb-' + id);
-  } catch {
-    return null;
-  }
-}
-export function setThumb(id: string, svg: string): void {
-  try {
-    localStorage.setItem('mvcp-thumb-' + id, svg);
-  } catch {
-    /* miniatura é opcional */
-  }
-}
+export const getThumb = (id: string) => db.get<string>('thumbs', id).then((x) => x || null).catch(() => null);
+export const setThumb = (id: string, svg: string) => db.set('thumbs', id, svg).catch(() => undefined);
+export const dropThumb = (id: string) => db.del('thumbs', id).catch(() => undefined);
 
 /** Restaura um arquivo de backup; retorna quantas partituras entraram. */
-export function restoreBackup(scores: Score[], uid: () => string): number {
+export async function restoreBackup(scores: Score[], uid: () => string): Promise<number> {
   let n = 0;
   for (const sc of scores || []) {
     if (!sc || !sc.parts) continue;
     sc.id = sc.id || uid();
-    if (saveScore(sc)) n++;
+    if (await saveScore(sc)) n++;
   }
   return n;
 }
+
+/** Todas as partituras (para o backup completo). */
+export async function allScores(): Promise<Score[]> {
+  const list = await listScores();
+  const out: Score[] = [];
+  for (const e of list) {
+    const s = await loadScore(e.id);
+    if (s) out.push(s);
+  }
+  return out;
+}
+
+// metadados da sincronização
+export const meta = {
+  get: <T>(k: string) => db.get<T>('meta', k),
+  set: (k: string, v: unknown) => db.set('meta', k, v),
+  del: (k: string) => db.del('meta', k),
+};

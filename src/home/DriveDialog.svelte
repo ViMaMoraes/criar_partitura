@@ -1,0 +1,126 @@
+<script lang="ts">
+  import { onDestroy } from 'svelte';
+  import * as Drive from '../lib/drive';
+
+  interface Props { onClose: () => void }
+  let { onClose }: Props = $props();
+
+  let status = $state<Drive.DriveStatus>(Drive.getStatus());
+  const off = Drive.onStatus((s) => (status = s));
+  onDestroy(off);
+
+  let clientId = $state(Drive.getClientId());
+  let editing = $state(!Drive.getClientId());
+  let busy = $state(false);
+  let error = $state('');
+  let copied = $state(false);
+  const origin = location.origin;
+
+  const valid = $derived(/\.apps\.googleusercontent\.com$/.test(clientId.trim()));
+
+  async function saveAndConnect() {
+    error = '';
+    if (!valid) { error = 'O ID do cliente termina com ".apps.googleusercontent.com".'; return; }
+    Drive.setClientId(clientId);
+    editing = false;
+    await connectNow();
+  }
+  async function connectNow() {
+    busy = true;
+    error = '';
+    try {
+      const ok = await Drive.connect();
+      if (!ok) error = 'O login não foi concluído. Tente de novo.';
+    } catch (e) {
+      error = (e as Error).message;
+    } finally {
+      busy = false;
+    }
+  }
+  async function copyOrigin() {
+    try { await navigator.clipboard.writeText(origin); copied = true; setTimeout(() => (copied = false), 2000); } catch { /* sem área de transferência */ }
+  }
+  const fmt = (t: number | null) => (t ? new Date(t).toLocaleString('pt-BR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'ainda não');
+  const LABEL: Record<Drive.DriveState, string> = {
+    off: 'Desligado', 'needs-auth': 'Precisa conectar', syncing: 'Sincronizando…', ok: 'Sincronizado', offline: 'Sem internet', error: 'Erro',
+  };
+</script>
+
+<div class="wiz-backdrop" role="presentation">
+  <div class="dlg-drive" role="dialog" aria-modal="true" aria-labelledby="drive-title">
+    <header>
+      <h2 id="drive-title">☁ Sincronizar com o Google Drive</h2>
+      <button class="close" aria-label="Fechar" onclick={onClose}>✕</button>
+    </header>
+
+    <div class="body">
+      {#if !editing}
+        <div class="state {status.state}">
+          <b>{LABEL[status.state]}</b>
+          <span>Última sincronização: {fmt(status.lastSync)}</span>
+          {#if status.message}<span>{status.message}</span>{/if}
+        </div>
+        <p>
+          As partituras ficam na pasta <b>MVCriaPartitura</b> do seu Drive e são enviadas sozinhas alguns segundos depois de cada mudança.
+          Sem internet, elas ficam guardadas no aparelho e vão quando a conexão voltar.
+        </p>
+        <p class="hint">Em outro aparelho (ou se este perder os dados), é só conectar de novo: as partituras voltam do Drive.
+          Se a mesma partitura mudar em dois lugares, o app guarda as duas versões.</p>
+        <div class="row">
+          {#if Drive.isEnabled() && status.state !== 'needs-auth'}
+            <button class="btn primary" disabled={status.state === 'syncing'} onclick={() => Drive.syncNow()}>Sincronizar agora</button>
+          {:else}
+            <button class="btn primary" disabled={busy} onclick={connectNow}>{busy ? 'Conectando…' : 'Conectar com o Google'}</button>
+          {/if}
+          {#if Drive.isEnabled()}<button class="btn" onclick={() => Drive.disconnect()}>Desconectar</button>{/if}
+          <button class="btn link" onclick={() => (editing = true)}>Trocar ID do cliente</button>
+        </div>
+      {:else}
+        <p>Para o app poder salvar no <b>seu</b> Drive, o Google exige uma "chave" (ID do cliente). É grátis e você faz uma vez só:</p>
+        <ol class="steps">
+          <li>Abra <b>console.cloud.google.com</b> com a sua conta Google e crie um projeto (ex.: <i>MVCriaPartitura</i>).</li>
+          <li>Em <b>APIs e serviços → Biblioteca</b>, procure <b>Google Drive API</b> e toque em <b>Ativar</b>.</li>
+          <li>Em <b>APIs e serviços → Tela de consentimento OAuth</b> (ou <i>Google Auth Platform</i>): tipo <b>Externo</b>, nome do app e seu e-mail. Em <b>Público / Usuários de teste</b>, adicione <b>o seu e-mail</b>.</li>
+          <li>Em <b>Credenciais → Criar credenciais → ID do cliente OAuth</b>, escolha <b>Aplicativo da Web</b>. Em <b>Origens JavaScript autorizadas</b>, adicione exatamente:
+            <div class="origin"><code>{origin}</code><button class="btn" onclick={copyOrigin}>{copied ? 'Copiado!' : 'Copiar'}</button></div>
+          </li>
+          <li>Toque em <b>Criar</b>, copie o <b>ID do cliente</b> (termina com <i>.apps.googleusercontent.com</i>) e cole aqui:</li>
+        </ol>
+        <input class="cid" bind:value={clientId} placeholder="123456789-abc….apps.googleusercontent.com" aria-label="ID do cliente" autocomplete="off" autocapitalize="off" spellcheck="false" />
+        <div class="row">
+          <button class="btn primary" disabled={busy || !clientId.trim()} onclick={saveAndConnect}>Salvar e conectar</button>
+          {#if Drive.getClientId()}<button class="btn" onclick={() => { clientId = Drive.getClientId(); editing = false; }}>Cancelar</button>{/if}
+        </div>
+        <p class="hint">O app só enxerga os arquivos que ele mesmo cria; o resto do seu Drive fica inacessível para ele.</p>
+      {/if}
+      {#if error}<p class="err">{error}</p>{/if}
+    </div>
+  </div>
+</div>
+
+<style>
+  .wiz-backdrop { position: fixed; inset: 0; z-index: 60; background: rgba(10, 15, 30, 0.45); display: grid; place-items: center; padding: 12px; }
+  .dlg-drive { width: min(640px, 100%); max-height: 100%; overflow: auto; background: var(--panel); color: var(--text); border-radius: 16px; box-shadow: var(--shadow); user-select: text; -webkit-user-select: text; }
+  header { display: flex; align-items: center; justify-content: space-between; padding: 18px 20px 6px; }
+  h2 { margin: 0; font-size: 20px; }
+  .close { width: 44px; height: 44px; border-radius: 50%; border: 0; background: var(--panel-2); cursor: pointer; font-size: 18px; color: var(--text); }
+  .body { padding: 6px 20px 20px; }
+  p { line-height: 1.45; }
+  .hint { color: var(--muted); font-size: 14px; }
+  .state { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border-radius: 10px; background: var(--panel-2); border-left: 5px solid var(--muted); }
+  .state.ok { border-color: #2e7d32; }
+  .state.syncing { border-color: var(--accent); }
+  .state.needs-auth, .state.offline { border-color: #e67c00; }
+  .state.error { border-color: var(--danger); }
+  .state span { color: var(--muted); font-size: 14px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+  .btn { min-height: 46px; padding: 0 16px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel-2); color: var(--text); cursor: pointer; font-size: 15px; }
+  .btn.primary { background: var(--accent); color: #fff; border-color: transparent; font-weight: 600; }
+  .btn.link { border: 0; background: none; color: var(--accent); }
+  .btn:disabled { opacity: 0.5; }
+  .steps { padding-left: 20px; display: flex; flex-direction: column; gap: 10px; line-height: 1.45; }
+  .origin { display: flex; gap: 8px; align-items: center; margin-top: 6px; flex-wrap: wrap; }
+  code { background: var(--panel-2); border: 1px solid var(--line); padding: 8px 10px; border-radius: 8px; font-size: 14px; word-break: break-all; }
+  .cid { width: 100%; min-height: 48px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel-2); color: var(--text); font-size: 15px; }
+  .err { color: var(--danger); font-weight: 600; }
+</style>

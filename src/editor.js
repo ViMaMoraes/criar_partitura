@@ -4,11 +4,11 @@ import { renderScore, hitTest, pitchFromY, drawCursor, drawShadow, drawPlayhead,
 import { playTone, Player, buildTimeline, ensureAudio } from './lib/audio.js';
 import { toMusicXML, importFile, toMIDI, download, safeName } from './lib/io.js';
 import { instById } from './lib/instruments';
-import { store, saveScore, restoreBackup, setThumb } from './lib/storage';
+import { store, saveScore, restoreBackup, setThumb, allScores } from './lib/storage';
 import { makeThumb } from './lib/thumbs';
 
 // Ligações com a interface nova (tela inicial, assistente, seletor de instrumentos)
-const hooks = { home() {}, newScore() {}, instruments(_list, _apply) {}, showEditor() {} };
+const hooks = { home() {}, newScore() {}, instruments(_list, _apply) {}, showEditor() {}, drive() {} };
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -97,9 +97,8 @@ function changed() { scheduleRender(); clearTimeout(saveTimer); saveTimer = setT
 let thumbDirty = true;
 function autosave() {
   if (!S.score) return;
-  const ok = saveScore(S.score);
   thumbDirty = true;
-  if (!ok) toast('Sem espaço para salvar no aparelho. Use Arquivo → Salvar no Drive.');
+  saveScore(S.score).then((ok) => { if (!ok) toast('Não foi possível salvar no aparelho. Faça um backup em Arquivo → Backup.', 5000); });
 }
 // Salva agora e atualiza a miniatura da tela inicial
 function flush() {
@@ -878,9 +877,8 @@ async function saveFile(kind = 'mvcp', forceNew = false) {
   let name, data, type, desc, exts;
   if (kind === 'xml') { name = base + '.musicxml'; data = toMusicXML(S.score); type = 'application/vnd.recordare.musicxml+xml'; desc = 'MusicXML'; exts = ['.musicxml']; }
   else if (kind === 'backup') {
-    const lib = store.get('mvcp-lib', {});
     autosave();
-    const scores = Object.keys(lib).map((id) => store.get('mvcp-score-' + id, null)).filter(Boolean);
+    const scores = await allScores();
     name = `MVCriaPartitura-backup-${new Date().toISOString().slice(0, 10)}.mvcp`;
     data = JSON.stringify({ app: 'MVCriaPartitura', backup: true, date: new Date().toISOString(), scores });
     type = 'application/json'; desc = 'Backup MVCriaPartitura'; exts = ['.mvcp'];
@@ -922,7 +920,7 @@ async function openFile(file, handle = null) {
     const s = await importFile(file);
     if (s.backup) {
       // backup completo: restaura todas as partituras neste aparelho
-      const n = restoreBackup(s.scores || [], M.uid);
+      const n = await restoreBackup(s.scores || [], M.uid);
       hooks.home({ toast: `Backup restaurado: ${n} partitura(s).` });
       return;
     }
@@ -1122,7 +1120,8 @@ function runPalette(id) {
 
 // ---------- comandos ----------
 const CMD = {
-  new: () => { flush(); hooks.newScore(); }, library: () => goHome(), home: () => goHome(), instruments: openInstruments, props: openProps,
+  new: () => { flush(); hooks.newScore(); },
+  drive: () => { flush(); hooks.drive(); }, library: () => goHome(), home: () => goHome(), instruments: openInstruments, props: openProps,
   open: async () => {
     // computador: abre guardando o "caminho" do arquivo para salvar por cima depois
     if (window.showOpenFilePicker && !isAndroid) {

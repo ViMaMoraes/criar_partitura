@@ -50,13 +50,19 @@ A entrada de notas segue o jeito do MuseScore: modo **N**, letras **A–G**, dur
 
 Com um teclado Bluetooth (como o Book Cover Keyboard) todos os atalhos do MuseScore funcionam. Veja **Arquivo → Atalhos e ajuda**.
 
-## Salvar no Google Drive e backup
+## Onde ficam as partituras
 
-- **Arquivo → Salvar no Drive**: no tablet abre o menu de compartilhar do Android; escolha **Drive** e a pasta. Funciona offline: o app do Drive envia quando a internet voltar. No Android o arquivo vai com o nome `Título.mvcp.txt` (o Chrome do Android só compartilha alguns tipos de arquivo); o app abre esse arquivo normalmente.
-- **Abrir do Drive**: **Arquivo → Abrir** (o Drive aparece no seletor de arquivos), ou no app do Drive: arquivo → **Enviar uma cópia** → **MVCriaPartitura** (com o app instalado).
-- **Backup de todas as partituras**: um único arquivo com tudo o que está no aparelho. Abrir esse arquivo restaura todas as partituras.
-- No computador (Chrome/Edge), o primeiro "Salvar" pergunta onde gravar e os próximos (Ctrl+S) gravam no mesmo arquivo.
-- No Android cada salvamento cria um arquivo novo no Drive (o Android não deixa um site gravar por cima de um arquivo do Drive).
+- **No aparelho:** no banco de dados do navegador (IndexedDB), com centenas de MB de espaço. O app pede ao navegador armazenamento "persistente" para ele não apagar os dados sozinho. Partituras de versões antigas (localStorage) são migradas na primeira abertura, e a cópia antiga continua guardada.
+- **Sincronização com o Google Drive (opcional):** botão **☁ Drive** na tela inicial (ou **Arquivo → Sincronizar com o Google Drive**). Cada partitura vira um arquivo `.mvcp` na pasta **MVCriaPartitura** do seu Drive e é enviada sozinha alguns segundos depois de cada mudança.
+  - Sem internet, fica guardado no aparelho e vai quando a conexão voltar.
+  - Num aparelho novo, conectar o Drive traz todas as partituras de volta.
+  - Se a mesma partitura mudar em dois lugares, o app guarda as duas versões ("… (versão do Drive)").
+  - Excluir uma partitura no app manda o arquivo para a **lixeira do Drive** (recuperável por 30 dias).
+  - O app só acessa os arquivos que ele mesmo cria (permissão `drive.file`).
+  - Precisa de um **ID do cliente OAuth** do Google Cloud (grátis); o app mostra o passo a passo e o endereço a cadastrar.
+  - Sem servidor, o Google libera o acesso por 1 hora de cada vez; depois aparece "Continuar sincronizando" (um toque).
+- **Arquivo → Salvar arquivo / enviar**: manda uma cópia pelo menu de compartilhar do Android (Drive, e-mail…). No computador, grava no mesmo arquivo.
+- **Arquivo → Backup de todas as partituras**: um único arquivo com tudo; abrir esse arquivo restaura todas.
 
 ## Rodar no computador (desenvolvimento)
 
@@ -91,7 +97,8 @@ Cada envio ao GitHub publica a nova versão automaticamente.
 | `src/lib/types.ts` | Tipos da partitura (TypeScript) |
 | `src/lib/model.ts` | Modelo da partitura e operações de edição (TypeScript) |
 | `src/lib/instruments.ts` | Catálogo de instrumentos e modelos (TypeScript) |
-| `src/lib/storage.ts`, `src/lib/thumbs.ts` | Armazenamento no aparelho e miniaturas (TypeScript) |
+| `src/lib/db.ts`, `src/lib/storage.ts`, `src/lib/thumbs.ts` | Armazenamento no aparelho (IndexedDB) e miniaturas (TypeScript) |
+| `src/lib/drive.ts`, `src/home/DriveDialog.svelte` | Sincronização com o Google Drive (TypeScript) |
 | `src/lib/render.js` | Desenho da partitura (VexFlow) e mapa de toque |
 | `src/lib/audio.js` | Sintetizador e reprodução |
 | `src/lib/io.js`, `src/lib/import-extra.js` | MusicXML, MuseScore, MIDI, projeto |

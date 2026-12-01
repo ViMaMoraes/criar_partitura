@@ -6,6 +6,8 @@
   import * as Editor from './editor.js';
   import type { NewScoreOptions, Score } from './lib/types';
   import { loadScore } from './lib/storage';
+  import DriveDialog from './home/DriveDialog.svelte';
+  import * as Drive from './lib/drive';
 
   type View = 'home' | 'editor';
   let view = $state<View>('home');
@@ -13,6 +15,8 @@
   let instEdit = $state<null | { list: PartItem[]; apply: (l: PartItem[]) => void }>(null);
   let homeMsg = $state('');
   let homeVersion = $state(0);
+  let driveOpen = $state(false);
+  let drive = $state<Drive.DriveStatus>(Drive.getStatus());
 
   async function show(v: View) {
     view = v;
@@ -21,6 +25,9 @@
   }
 
   onMount(async () => {
+    Drive.onStatus((s) => (drive = s));
+    Drive.onPulled(() => { if (view === 'home') homeVersion++; });
+    Drive.start();
     Editor.initEditor({
       home: (o?: { toast?: string }) => {
         homeMsg = o?.toast || '';
@@ -28,6 +35,7 @@
         show('home');
       },
       newScore: () => (wizard = true),
+      drive: () => (driveOpen = true),
       instruments: (list: PartItem[], apply: (l: PartItem[]) => void) => (instEdit = { list, apply }),
       showEditor: () => show('editor'),
     });
@@ -39,8 +47,8 @@
     wizard = false;
     Editor.createScore(opts);
   }
-  function open(id: string) {
-    const s = loadScore(id);
+  async function open(id: string) {
+    const s = await loadScore(id);
     if (s) Editor.openScore(s as Score);
   }
 </script>
@@ -56,6 +64,8 @@
     onNew={() => (wizard = true)}
     onOpen={open}
     onOpenFile={(f: File) => Editor.openFileInEditor(f)}
+    {drive}
+    onDrive={() => (driveOpen = true)}
     onDemo={() => Editor.openScore(Editor.demoScore(), 'Exemplo aberto. Toque em "Notas" para escrever.')}
   />
 {/if}
@@ -75,3 +85,22 @@
     }}
   />
 {/if}
+
+{#if driveOpen}
+  <DriveDialog onClose={() => { driveOpen = false; homeVersion++; }} />
+{/if}
+
+{#if drive.state === 'needs-auth' && Drive.isEnabled() && !driveOpen}
+  <div class="drive-banner" role="status">
+    <span>☁ O Drive pediu para confirmar o acesso. As mudanças estão guardadas no aparelho.</span>
+    <button onclick={() => Drive.connect()}>Continuar sincronizando</button>
+  </div>
+{/if}
+
+<style>
+  .drive-banner {
+    position: fixed; left: 50%; bottom: 44px; transform: translateX(-50%); z-index: 55; display: flex; align-items: center; gap: 12px;
+    background: #2b2f3a; color: #fff; padding: 10px 12px 10px 16px; border-radius: 12px; box-shadow: var(--shadow); max-width: calc(100% - 24px); flex-wrap: wrap;
+  }
+  .drive-banner button { min-height: 42px; border: 0; border-radius: 9px; padding: 0 14px; background: var(--accent); color: #fff; font-weight: 600; cursor: pointer; }
+</style>

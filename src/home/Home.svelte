@@ -3,6 +3,7 @@
   import { listScores, loadScore, deleteScore, saveScore } from '../lib/storage';
   import { thumbFor } from '../lib/thumbs';
   import { uid } from '../lib/model';
+  import type { DriveStatus } from '../lib/drive';
 
   interface Props {
     version: number;
@@ -11,10 +12,21 @@
     onOpen: (id: string) => void;
     onOpenFile: (f: File) => void;
     onDemo: () => void;
+    onDrive: () => void;
+    drive: DriveStatus;
   }
-  let { version, message = '', onNew, onOpen, onOpenFile, onDemo }: Props = $props();
+  let { version, message = '', onNew, onOpen, onOpenFile, onDemo, onDrive, drive }: Props = $props();
+  const driveLabel = $derived(
+    drive.state === 'off' ? 'Conectar Drive'
+      : drive.state === 'syncing' ? 'Sincronizando…'
+      : drive.state === 'ok' ? 'Drive: em dia'
+      : drive.state === 'offline' ? 'Drive: sem internet'
+      : drive.state === 'needs-auth' ? 'Drive: toque para conectar'
+      : 'Drive: erro',
+  );
 
-  let scores = $state(listScores());
+  let scores = $state<Awaited<ReturnType<typeof listScores>>>([]);
+  let loaded = $state(false);
   let query = $state('');
   let thumbs = $state<Record<string, string>>({});
   let menuFor = $state<string | null>(null);
@@ -28,17 +40,18 @@
     }),
   );
 
-  function refresh() {
-    scores = listScores();
+  async function refresh() {
+    scores = await listScores();
+    loaded = true;
     loadThumbs();
   }
   // Gera as miniaturas aos poucos para a tela abrir rápido
   function loadThumbs() {
     const ids = scores.map((s) => s.id).filter((id) => !thumbs[id]);
-    const step = () => {
+    const step = async () => {
       const id = ids.shift();
       if (!id) return;
-      const svg = thumbFor(id, () => loadScore(id));
+      const svg = await thumbFor(id, () => loadScore(id));
       if (svg) thumbs = { ...thumbs, [id]: svg };
       setTimeout(step, 16);
     };
@@ -67,21 +80,21 @@
     if (d.toDateString() === today.toDateString()) return 'Hoje, ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
     return d.toLocaleDateString('pt-BR', { day: '2-digit', month: 'short', year: 'numeric' });
   }
-  function duplicate(id: string) {
-    const s = loadScore(id);
+  async function duplicate(id: string) {
+    const s = await loadScore(id);
     if (!s) return;
     s.id = uid();
     s.title = (s.title || 'Sem título') + ' (cópia)';
-    saveScore(s);
+    await saveScore(s);
     menuFor = null;
-    refresh();
+    await refresh();
     flash('Cópia criada');
   }
-  function remove(id: string, title: string) {
+  async function remove(id: string, title: string) {
     menuFor = null;
-    if (!confirm(`Excluir "${title || 'Sem título'}" deste aparelho?\nSe tiver uma cópia no Drive, ela continua lá.`)) return;
-    deleteScore(id);
-    refresh();
+    if (!confirm(`Excluir "${title || 'Sem título'}"?\nSe estiver sincronizada, a cópia no Drive vai para a lixeira do Drive (dá para recuperar por 30 dias).`)) return;
+    await deleteScore(id);
+    await refresh();
   }
   function pickFile(e: Event) {
     const f = (e.target as HTMLInputElement).files?.[0];
@@ -103,13 +116,16 @@
     </div>
     <div class="actions">
       <input class="search" type="search" placeholder="Buscar partituras" bind:value={query} aria-label="Buscar partituras" />
+      <button class="btn ghost drive {drive.state}" onclick={onDrive} title="Sincronizar com o Google Drive">☁ {driveLabel}</button>
       <button class="btn ghost" onclick={() => fileInput.click()}>Abrir arquivo…</button>
       <button class="btn primary big" onclick={onNew}>＋ Nova partitura</button>
     </div>
   </header>
 
   <main class="home-body">
-    {#if !scores.length}
+    {#if !loaded}
+      <p class="hint center">Carregando…</p>
+    {:else if !scores.length}
       <section class="empty">
         <h2>Bem-vindo!</h2>
         <p>Crie sua primeira partitura escolhendo os instrumentos, ou abra um arquivo do MuseScore, MusicXML ou MIDI.</p>
@@ -180,6 +196,10 @@
   .search::placeholder { color: rgba(255, 255, 255, 0.6); }
   .btn.big { min-height: 48px; padding: 0 18px; font-size: 16px; font-weight: 600; }
   .btn.ghost { background: rgba(255, 255, 255, 0.1); }
+  .drive { white-space: nowrap; }
+  .drive.ok { box-shadow: inset 0 0 0 2px #4caf50; }
+  .drive.needs-auth, .drive.offline { box-shadow: inset 0 0 0 2px #e6a100; }
+  .drive.error { box-shadow: inset 0 0 0 2px #ef5350; }
   .empty .btn.ghost { background: var(--panel); color: var(--text); border: 1px solid var(--line); }
   .home-body { flex: 1; overflow: auto; padding: 22px 20px 40px; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 20px; max-width: 1400px; margin: 0 auto; }

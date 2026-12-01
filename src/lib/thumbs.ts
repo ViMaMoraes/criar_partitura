@@ -24,14 +24,14 @@ export function makeThumb(score: Score): string {
   }
 }
 
-export function thumbFor(id: string, load: () => Score | null): string {
-  const cached = getThumb(id);
+export async function thumbFor(id: string, load: () => Promise<Score | null>): Promise<string> {
+  const cached = await getThumb(id);
   if (cached) return cached;
-  const s = load();
+  const s = await load();
   if (!s) return '';
   try {
     const svg = makeThumb(s);
-    setThumb(id, svg);
+    await setThumb(id, svg);
     return svg;
   } catch {
     return '';
