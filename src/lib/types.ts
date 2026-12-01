@@ -106,6 +106,10 @@ export interface MeasureProps {
   key?: number;
   bar?: 'double' | 'final';
   brk?: boolean;
+  /** Mudança de fórmula de compasso a partir deste compasso. */
+  time?: [number, number];
+  /** Tamanho real do compasso em ticks (anacruse / compasso irregular). */
+  len?: number;
 }
 
 export interface Score {

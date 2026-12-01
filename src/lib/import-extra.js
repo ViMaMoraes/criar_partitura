@@ -1,7 +1,7 @@
 // Importação de arquivos do MuseScore (.mscz/.mscx) e MIDI (.mid).
 import {
   newScore, makePart, fitMeasure, measureRest, measureLen, sortNotes, spell, staffFifths, decompose, writeAt, uid,
-  setMprop, staffList, track, eventCovering, restsOf, evLen,
+  setMprop, staffList, track, eventCovering, restsOf, evLen, measureLenAt, measureRestAt, measureStart, posAt, timeAt,
 } from './model';
 import { INSTRUMENTS, instById } from './instruments';
 
@@ -127,6 +127,9 @@ export function fromMSCX(text) {
         // propriedades do compasso (lidas da 1ª pauta da 1ª parte)
         const first = pIndex === 0 && si === 0;
         if (first) {
+          // anacruse / compasso irregular: <Measure len="1/4">
+          const lenAttr = mEl.getAttribute('len');
+          if (lenAttr) { const L = Math.round(frac(lenAttr) * 1920); if (L > 0) setMprop(score, m, 'len', L); }
           if (kid(mEl, 'startRepeat')) setMprop(score, m, 'repStart', true);
           const er = kid(mEl, 'endRepeat');
           if (er) { setMprop(score, m, 'repEnd', true); if (+er.textContent && +er.textContent !== 2) setMprop(score, m, 'repTimes', +er.textContent); }
@@ -148,12 +151,12 @@ export function fromMSCX(text) {
         voices.slice(0, 4).forEach((vEl, v) => {
           const evs = parseVoice(vEl, m, g, v, staff, first, transpose, part);
           const plainEvs = evs.filter((e) => e.mrTicks == null);
-          if (v === 0) staff.measures[m] = plainEvs.length ? fitMeasure(score, plainEvs) : [measureRest(score)];
-          else vtracks[v][m] = plainEvs.some((e) => !e.rest) ? fitMeasure(score, plainEvs, true) : [];
+          if (v === 0) staff.measures[m] = plainEvs.length ? fitMeasure(score, plainEvs, false, m) : [measureRestAt(score, m)];
+          else vtracks[v][m] = plainEvs.some((e) => !e.rest) ? fitMeasure(score, plainEvs, true, m) : [];
         });
-        if (!staff.measures[m]) staff.measures[m] = [measureRest(score)];
+        if (!staff.measures[m]) staff.measures[m] = [measureRestAt(score, m)];
       });
-      while (staff.measures.length < nM) staff.measures.push([measureRest(score)]);
+      while (staff.measures.length < nM) staff.measures.push([measureRestAt(score, staff.measures.length)]);
       for (const v of [1, 2, 3]) {
         if (vtracks[v].some((x) => x && x.length)) {
           (staff.voices = staff.voices || {})[v] = Array.from({ length: nM }, (_, i) => vtracks[v][i] || []);
@@ -171,8 +174,7 @@ export function fromMSCX(text) {
     if (!st) return null;
     const tr = track(st, sp.v);
     const at = (abs, before) => {
-      const m = Math.max(0, Math.min(nM - 1, Math.floor((abs - (before ? 1 : 0)) / mlen)));
-      const t = abs - (before ? 1 : 0) - m * mlen;
+      const { m, t } = posAt(score, Math.max(0, abs - (before ? 1 : 0)));
       const x = eventCovering(tr.measures[m], Math.max(0, t));
       return x ? { m, t: x.t } : { m, t: 0 };
     };
@@ -186,12 +188,14 @@ export function fromMSCX(text) {
     const evs = [];
     const pend = {};
     let t = 0; // posição atual no compasso
+    const mStart = measureStart(score, m);
+    const mLen = measureLenAt(score, m);
     let tup = null;
     const fifthsHere = staffFifths(score, part, m);
     const addRests = (len) => { if (len > 0.5) evs.push(...restsOf(Math.round(len))); t += len; };
     for (const ch of vEl.children) {
       const n = ch.nodeName;
-      const abs = m * mlen + t;
+      const abs = mStart + t;
       if (n === 'location') { const f = frac(txt(ch, 'fractions')); if (f > 0) addRests(f * 1920); continue; }
       if (n === 'Dynamic') { const d = txt(ch, 'subtype'); if (DYN_LIST.includes(d)) pend.dyn = d; }
       else if (n === 'Harmony') {
@@ -219,6 +223,10 @@ export function fromMSCX(text) {
       } else if (n === 'Clef' && m > 0 && v === 0) {
         const c = clefFromMS(txt(ch, 'concertClefType') || txt(ch, 'transposingClefType') || txt(ch, 'subtype'));
         if (c) (staff.clefCh = staff.clefCh || {})[t > 0 ? m + 1 : m] = c;
+      } else if (n === 'TimeSig' && m > 0 && first && v === 0) {
+        const tn = +txt(ch, 'sigN'), td = +txt(ch, 'sigD');
+        const prev = timeAt(score, m - 1);
+        if (tn && [1, 2, 4, 8, 16].includes(td) && (tn !== prev[0] || td !== prev[1])) setMprop(score, m, 'time', [tn, td]);
       } else if (n === 'LayoutBreak' && first) { if (txt(ch, 'subtype') === 'line') setMprop(score, m + 1, 'brk', true); }
       else if (n === 'BarLine' && first) {
         const sub = txt(ch, 'subtype');
@@ -230,7 +238,7 @@ export function fromMSCX(text) {
       } else if (n === 'endTuplet') tup = null;
       else if (n === 'Rest') {
         const type = txt(ch, 'durationType');
-        if (type === 'measure') { evs.push({ rest: true, mrTicks: mlen }); t = mlen; continue; }
+        if (type === 'measure') { evs.push({ rest: true, mrTicks: mLen }); t = mLen; continue; }
         if (tup && tup.v3 && !kid(ch, 'Tuplet')) tup = null;
         const ev = { rest: true, dur: TYPE_TICKS[type] || 480, dots: Math.min(2, +txt(ch, 'dots') || 0), notes: [] };
         if (tup) ev.tup = { n: tup.n, of: tup.of, id: tup.id };
@@ -304,7 +312,7 @@ export function fromMSCX(text) {
       if (g === 0) for (let k = 0; k < Math.max(1, dm); k++) { setMprop(score, m + k, 'volta', lab); if (k === 0) setMprop(score, m, 'voltaNew', true); }
       return;
     }
-    const end = abs + dm * mlen + df * 1920;
+    const end = measureStart(score, m + dm) + (abs - measureStart(score, m)) + df * 1920;
     let tp = kind;
     if (kind === 'hairpin') { const hp = kid(el, 'HairPin'); tp = ['1', '3'].includes(txt(hp, 'subtype')) ? 'dim' : 'cresc'; }
     if (kind === 'ottava') { const ot = kid(el, 'Ottava'); const s = txt(ot, 'subtype'); tp = /vb|8b|down|1|3/.test(s) && !/8va/.test(s) ? '8vb' : '8va'; }

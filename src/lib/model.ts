@@ -44,6 +44,38 @@ export function restsOf(len: number): NoteEvent[] {
   return decompose(len).map((d) => ({ rest: true, dur: d.dur, dots: d.dots, notes: [] }));
 }
 
+/** Fórmula de compasso vigente no compasso m. */
+export function timeAt(score: Pick<Score, 'timeNum' | 'timeDen'> & Partial<Score>, m: number): [number, number] {
+  const mp = score.mp || [];
+  for (let i = Math.min(m, mp.length - 1); i >= 0; i--) { const p = mp[i]; if (p && p.time) return p.time; }
+  return [score.timeNum, score.timeDen];
+}
+/** Tamanho (em ticks) do compasso m: anacruse/irregular ou pela fórmula de compasso. */
+export function measureLenAt(score: Pick<Score, 'timeNum' | 'timeDen'> & Partial<Score>, m: number): number {
+  const p = score.mp && score.mp[m];
+  if (p && p.len) return p.len;
+  const [n, d] = timeAt(score, m);
+  return n * (1920 / d);
+}
+/** Tick absoluto (na partitura escrita) do início do compasso m. */
+export function measureStart(score: Score, m: number): number {
+  let t = 0;
+  for (let i = 0; i < m; i++) t += measureLenAt(score, i);
+  return t;
+}
+/** Converte um tick absoluto em (compasso, tempo). */
+export function posAt(score: Score, abs: number): Pos {
+  const n = measureCount(score);
+  let start = 0;
+  for (let m = 0; m < n; m++) {
+    const L = measureLenAt(score, m);
+    if (abs < start + L - 0.01 || m === n - 1) return { m, t: Math.max(0, abs - start) };
+    start += L;
+  }
+  return { m: 0, t: 0 };
+}
+const restOfLen = (len: number): NoteEvent => ({ rest: true, mr: true, dur: len, dots: 0, notes: [] });
+export const measureRestAt = (score: Pick<Score, 'timeNum' | 'timeDen'> & Partial<Score>, m: number): NoteEvent => restOfLen(measureLenAt(score, m));
 export const measureRest = (score: Pick<Score, 'timeNum' | 'timeDen'>): NoteEvent => ({ rest: true, mr: true, dur: measureLen(score), dots: 0, notes: [] });
 
 // ---------- Alturas ----------
@@ -107,7 +139,7 @@ export function makePart(score: Pick<Score, 'parts' | 'initialMeasures' | 'timeN
   return {
     id: uid(), inst: inst.id, name: name || inst.name, abbr: abbr || inst.abbr,
     program: inst.program, sound: inst.sound, transpose: inst.transpose,
-    staves: inst.clefs.map((clef): Staff => ({ clef, measures: Array.from({ length: n }, () => [measureRest(score)]) })),
+    staves: inst.clefs.map((clef): Staff => ({ clef, measures: Array.from({ length: n }, (_, m) => [measureRestAt(score, m)]) })),
   };
 }
 
@@ -212,10 +244,11 @@ export function eventCovering(measure: Measure | undefined, tick: number): EvAt 
 const clone = <T>(o: T): T => JSON.parse(JSON.stringify(o));
 
 // Se o compasso inteiro virou pausa: voz 1 usa pausa de compasso; vozes 2–4 somem.
-function normalizeMeasure(score: Pick<Score, 'timeNum' | 'timeDen'>, measure: Measure, extra = false): Measure {
+function normalizeMeasure(_score: Pick<Score, 'timeNum' | 'timeDen'>, measure: Measure, extra = false): Measure {
   if (measure.length && measure.every((e) => e.rest && !e.dyn && !e.harm && !e.text && !e.tup)) {
+    const len = measure.reduce((a, e) => a + evLen(e), 0);
     if (extra) measure.splice(0, measure.length);
-    else measure.splice(0, measure.length, measureRest(score));
+    else measure.splice(0, measure.length, restOfLen(Math.round(len)));
   }
   return measure;
 }
@@ -241,7 +274,7 @@ function dissolvePartialTuplets(measure: Measure, t: number, L: number): void {
 
 // Troca o trecho [t, t+L) do compasso pelos eventos novos; o que sobrar vira pausa.
 export function replaceRange(score: Pick<Score, 'timeNum' | 'timeDen'>, measure: Measure, t: number, L: number, newEvs: NoteEvent[], extra = false): Measure {
-  if (!measure.length) measure.push(measureRest(score));
+  if (!measure.length) measure.push(restOfLen(t + L));
   dissolvePartialTuplets(measure, t, L);
   const before: NoteEvent[] = [], after: NoteEvent[] = [];
   for (const x of eventsWithTicks(measure)) {
@@ -275,22 +308,24 @@ function shiftPos(p: Pos, at: number, delta: number) { if (p.m >= at) p.m += del
 
 export function appendMeasures(score: Score, n = 1, at: number | null = null): void {
   const nM = measureCount(score);
-  for (const part of score.parts) for (const staff of part.staves) {
-    for (const tr of allTracks(staff)) {
-      const empty = tr !== staff.measures;
-      for (let k = 0; k < n; k++) {
-        if (at === null) tr.push(empty ? [] : [measureRest(score)]);
-        else tr.splice(at, 0, empty ? [] : [measureRest(score)]);
-      }
-    }
-    if (at !== null) staff.clefCh = shiftKeys(staff.clefCh, at, n);
-  }
   score.mp = score.mp || [];
   while (score.mp.length < nM) score.mp.push({});
   if (at === null) for (let k = 0; k < n; k++) score.mp.push({});
   else {
     score.mp.splice(at, 0, ...Array.from({ length: n }, () => ({})));
     for (const sp of score.spanners || []) { shiftPos(sp.a, at, n); shiftPos(sp.b, at, n); }
+  }
+  const first = at === null ? nM : at;
+  for (const part of score.parts) for (const staff of part.staves) {
+    for (const tr of allTracks(staff)) {
+      const empty = tr !== staff.measures;
+      for (let k = 0; k < n; k++) {
+        const mm = [measureRestAt(score, first + k)];
+        if (at === null) tr.push(empty ? [] : mm);
+        else tr.splice(at + k, 0, empty ? [] : mm);
+      }
+    }
+    if (at !== null) staff.clefCh = shiftKeys(staff.clefCh, at, n);
   }
 }
 export function deleteMeasures(score: Score, from: number, to: number): boolean {
@@ -309,14 +344,15 @@ export function deleteMeasures(score: Score, from: number, to: number): boolean 
 // Escreve um evento a partir de (m, t), atravessando barras de compasso com ligaduras.
 // "staff" pode ser a pauta (voz 1) ou o retorno de track() para as outras vozes.
 export function writeAt(score: Score, staff: Track, m: number, t: number, ev: NoteEvent): Pos {
-  const mlen = measureLen(score);
   let remaining = evLen(ev);
   const total = remaining;
   let curM = m, curT = t;
   while (remaining > 0.01) {
     while (staff.measures.length <= curM) appendMeasures(score, 1);
-    if (!staff.measures[curM].length) staff.measures[curM].push(measureRest(score));
+    const mlen = measureLenAt(score, curM);
+    if (!staff.measures[curM].length) staff.measures[curM].push(restOfLen(mlen));
     const take = Math.min(mlen - curT, remaining);
+    if (take <= 0.01) { curM++; curT = 0; continue; }
     let evs: NoteEvent[];
     if (Math.abs(take - total) < 0.01) evs = [clone(ev)];
     else evs = decompose(Math.round(take)).map((d) => ({ ...clone(ev), dur: d.dur, dots: d.dots }));
@@ -352,12 +388,13 @@ export function changeDuration(score: Score, staff: Track, m: number, t: number,
 export const TUPLETS: Record<number, number> = { 2: 3, 3: 2, 4: 3, 5: 4, 6: 4 };
 export function createTuplet(score: Score, staff: Track, m: number, t: number, n: number, len: number | null = null): boolean {
   while (staff.measures.length <= m) appendMeasures(score, 1);
-  if (!staff.measures[m].length) staff.measures[m].push(measureRest(score));
+  const mlen = measureLenAt(score, m);
+  if (!staff.measures[m].length) staff.measures[m].push(restOfLen(mlen));
   const x = len ? eventCovering(staff.measures[m], t) : eventAt(staff.measures[m], t);
   if (!x || x.ev.tup) return false;
   const of = TUPLETS[n];
-  const L = len || (x.ev.mr ? measureLen(score) : x.len);
-  if (t + L > measureLen(score) + 0.01) return false;
+  const L = len || (x.ev.mr ? mlen : x.len);
+  if (t + L > mlen + 0.01) return false;
   const base = L / of;
   if (!BASES.includes(base)) return false;
   const id = uid();
@@ -371,18 +408,31 @@ export function createTuplet(score: Score, staff: Track, m: number, t: number, n
   return true;
 }
 
-// Reorganiza os compassos (ex.: depois de mudar a fórmula de compasso).
-export function rebar(score: Score, oldMlen?: number): void {
-  const mlen = measureLen(score);
-  const oldN = measureCount(score);
-  const totalTicks = oldN * (oldMlen || mlen);
-  let maxM = Math.max(1, Math.ceil(totalTicks / mlen - 1e-9));
-  const jobs: { staff: Staff; vi: number; seq: NoteEvent[] }[] = [];
+/** Tamanhos atuais de todos os compassos (guarde antes de mudar fórmula de compasso/anacruse). */
+export function measureLens(score: Score): number[] {
+  return Array.from({ length: measureCount(score) }, (_, m) => measureLenAt(score, m));
+}
+
+// Reorganiza os compassos a partir de "fromM" (depois de mudar fórmula de compasso ou anacruse).
+// oldLens = tamanhos dos compassos ANTES da mudança (measureLens).
+export function rebar(score: Score, oldLens: number[], fromM = 0): void {
+  const oldN = oldLens.length;
+  const oldStart: number[] = [];
+  let acc = 0;
+  for (let m = fromM; m < oldN; m++) { oldStart[m] = acc; acc += oldLens[m]; }
+  const total = acc;
+  const absOf = (p: Pos) => (p.m >= fromM ? oldStart[p.m] + p.t : -1);
+
+  // conteúdo de cada voz a partir de fromM, como uma sequência
+  const jobs: { staff: Staff; v: number; seq: NoteEvent[] }[] = [];
   for (const { staff } of staffList(score)) {
-    allTracks(staff).forEach((tr, vi) => {
+    const tracks: [number, Measure[]][] = [[0, staff.measures]];
+    if (staff.voices) for (const v of [1, 2, 3]) if (staff.voices[v]) tracks.push([v, staff.voices[v]]);
+    for (const [v, tr] of tracks) {
       const seq: NoteEvent[] = [];
-      for (const meas of tr) {
-        if (!meas.length) { seq.push(...restsOf(oldMlen || mlen)); continue; }
+      for (let m = fromM; m < oldN; m++) {
+        const meas = tr[m] || [];
+        if (!meas.length) { seq.push(...restsOf(oldLens[m])); continue; }
         for (const ev of meas) {
           const e = clone(ev);
           delete e.tup;
@@ -390,42 +440,90 @@ export function rebar(score: Score, oldMlen?: number): void {
           seq.push(e);
         }
       }
-      while (seq.length && seq[seq.length - 1].rest) seq.pop();
-      jobs.push({ staff, vi, seq });
-    });
+      while (seq.length && seq[seq.length - 1].rest && !seq[seq.length - 1].dyn) seq.pop();
+      jobs.push({ staff, v, seq });
+    }
   }
+
+  // novas propriedades de compasso: cada uma vai para o compasso que contém o seu início
+  const oldMp = score.mp || [];
+  const entries = [];
+  for (let m = fromM; m < oldN; m++) if (oldMp[m] && Object.keys(oldMp[m]).length) entries.push({ abs: oldStart[m], p: oldMp[m], first: m === fromM });
+  const newMp: MeasureProps[] = oldMp.slice(0, fromM).map((x) => x || {});
+  score.mp = newMp;
+  const newStart: number[] = [];
+  let j = fromM, abs = 0;
+  do {
+    newMp[j] = {};
+    for (const e of entries) if (!(e as { used?: boolean }).used && e.abs <= abs + 0.01) { Object.assign(newMp[j], e.p); (e as { used?: boolean }).used = true; }
+    if (newMp[j].len && j !== fromM) delete newMp[j].len; // anacruse só vale onde foi posta
+    const L = measureLenAt(score, j);
+    for (const e of entries) if (!(e as { used?: boolean }).used && e.abs < abs + L - 0.01) {
+      const { time: _t, len: _l, ...rest } = e.p; void _t; void _l;
+      Object.assign(newMp[j], rest); (e as { used?: boolean }).used = true;
+    }
+    newStart[j] = abs;
+    abs += L; j++;
+  } while (abs < total - 0.01);
+  const newN = j;
+  const conv = (p: Pos): Pos => {
+    const a = absOf(p);
+    if (a < 0) return p;
+    for (let k = newN - 1; k >= fromM; k--) if (a >= newStart[k] - 0.01) return { m: k, t: Math.max(0, a - newStart[k]) };
+    return { m: fromM, t: 0 };
+  };
+  score.spanners = (score.spanners || []).map((sp) => ({ ...sp, a: conv(sp.a), b: conv(sp.b) }));
+
   for (const { staff } of staffList(score)) {
-    staff.measures = Array.from({ length: maxM }, () => [measureRest(score)]);
-    if (staff.voices) for (const v in staff.voices) staff.voices[v] = Array.from({ length: maxM }, () => []);
-    if (staff.clefCh && oldMlen) staff.clefCh = Object.fromEntries(Object.entries(staff.clefCh).map(([k, c]) => [Math.floor((+k * oldMlen) / mlen), c]));
+    staff.measures = staff.measures.slice(0, fromM);
+    for (let m = fromM; m < newN; m++) staff.measures.push([measureRestAt(score, m)]);
+    if (staff.voices) for (const v in staff.voices) staff.voices[v] = staff.voices[v].slice(0, fromM).concat(Array.from({ length: newN - fromM }, () => []));
+    if (staff.clefCh) {
+      const cc: Record<number, Staff['clef']> = {};
+      for (const k in staff.clefCh) { const m = +k; cc[m < fromM ? m : conv({ m, t: 0 }).m] = staff.clefCh[k]; }
+      staff.clefCh = cc;
+    }
   }
-  for (const { staff, vi, seq } of jobs) {
-    const tr: Track = vi === 0 ? staff : { measures: staff.voices![+Object.keys(staff.voices!)[vi - 1]], extra: true };
-    let m = 0, t = 0;
+  for (const { staff, v, seq } of jobs) {
+    const tr: Track = v === 0 ? staff : { measures: staff.voices![v], extra: true };
+    let m = fromM, t = 0;
     for (const e of seq) {
       const pos = writeAt(score, tr, m, t, e);
       m = pos.m; t = pos.t;
-      if (t >= mlen - 0.01) { m++; t = 0; }
+      if (t >= measureLenAt(score, m) - 0.01) { m++; t = 0; }
     }
   }
   const n = Math.max(...score.parts.flatMap((p) => p.staves.map((s) => s.measures.length)));
+  while (score.mp.length < n) score.mp.push({});
+  score.mp.length = n;
   for (const part of score.parts) for (const st of part.staves) {
-    while (st.measures.length < n) st.measures.push([measureRest(score)]);
-    if (st.voices) for (const v in st.voices) while (st.voices[v].length < n) st.voices[v].push([]);
-  }
-  // propriedades e linhas: convertidas pela posição absoluta
-  if (oldMlen) {
-    const conv = (p: Pos): Pos => { const abs = p.m * oldMlen + p.t; return { m: Math.floor(abs / mlen), t: 0 }; };
-    const mp: MeasureProps[] = [];
-    (score.mp || []).forEach((p, m) => { const nm = Math.floor((m * oldMlen) / mlen); if (p && Object.keys(p).length) mp[nm] = { ...(mp[nm] || {}), ...p }; });
-    score.mp = Array.from({ length: n }, (_, i) => mp[i] || {});
-    score.spanners = (score.spanners || []).map((sp) => ({ ...sp, a: conv(sp.a), b: conv(sp.b) }));
+    while (st.measures.length < n) st.measures.push([measureRestAt(score, st.measures.length)]);
+    if (st.voices) for (const v in st.voices) { while (st.voices[v].length < n) st.voices[v].push([]); st.voices[v].length = n; }
   }
 }
 
+/** Muda a fórmula de compasso a partir do compasso m (m = 0 muda a da partitura). */
+export function changeTime(score: Score, m: number, num: number, den: number): void {
+  const old = measureLens(score);
+  if (m === 0) { score.timeNum = num; score.timeDen = den; if (score.mp[0]) delete score.mp[0].time; }
+  else {
+    const prev = timeAt(score, m - 1);
+    setMprop(score, m, 'time', prev[0] === num && prev[1] === den ? undefined : [num, den]);
+  }
+  rebar(score, old, m);
+}
+
+/** Anacruse: o 1º compasso fica com "ticks" de tamanho (0 = sem anacruse). */
+export function setPickup(score: Score, ticks: number): void {
+  const old = measureLens(score);
+  const full = measureLenAt({ ...score, mp: [{}, ...(score.mp || []).slice(1)] }, 0);
+  setMprop(score, 0, 'len', ticks > 0 && ticks < full ? ticks : undefined);
+  rebar(score, old, 0);
+}
+
 // Garante que cada compasso some exatamente o tamanho certo (usado na importação).
-export function fitMeasure(score: Pick<Score, 'timeNum' | 'timeDen'>, events: NoteEvent[], extra = false): Measure {
-  const mlen = measureLen(score);
+export function fitMeasure(score: Pick<Score, 'timeNum' | 'timeDen'> & Partial<Score>, events: NoteEvent[], extra = false, m = 0): Measure {
+  const mlen = measureLenAt(score, m);
   const out: NoteEvent[] = [];
   let t = 0;
   for (const e of events) {

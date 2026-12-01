@@ -1,6 +1,6 @@
 // Desenho da partitura com VexFlow + mapa de posições para clique/toque.
 import {
-  DUR_VF, measureLen, keyAlter, staffList, measureCount, diatonic, fromDiatonic, eventsWithTicks, staffFifths,
+  DUR_VF, measureLenAt, timeAt, keyAlter, staffList, measureCount, diatonic, fromDiatonic, eventsWithTicks, staffFifths,
   voicesIn, clefAt, mprops,
 } from './model';
 
@@ -57,7 +57,7 @@ function measureMinWidth(score, staves, m) {
     }
   }
   const p = mprops(score, m);
-  return w + 24 + (p.key != null && m > 0 ? 50 : 0) + (staves.some(({ staff }) => staff.clefCh && staff.clefCh[m] && m > 0) ? 30 : 0) + (p.repStart ? 10 : 0) + (p.repEnd ? 10 : 0);
+  return w + 24 + (p.time && m > 0 ? 30 : 0) + (p.key != null && m > 0 ? 50 : 0) + (staves.some(({ staff }) => staff.clefCh && staff.clefCh[m] && m > 0) ? 30 : 0) + (p.repStart ? 10 : 0) + (p.repEnd ? 10 : 0);
 }
 
 export function renderScore(el, score, opts) {
@@ -68,8 +68,9 @@ export function renderScore(el, score, opts) {
   const staves = staffList(score).map((x, g) => ({ ...x, g })).filter((x) => only == null || x.p === only);
   const parts = only == null ? score.parts : [score.parts[only]];
   const nM = measureCount(score);
-  const mlen = measureLen(score);
-  const timeStr = `${score.timeNum}/${score.timeDen}`;
+  const timeStrAt = (m) => timeAt(score, m).join('/');
+  const pickup = !!(score.mp && score.mp[0] && score.mp[0].len);
+  const timeShown = (m) => m === 0 || !!(score.mp && score.mp[m] && score.mp[m].time);
   const maxFifths = Math.max(...staves.map((x) => Math.abs(staffFifths(score, x.part, 0))), 2);
 
   const showNames = only == null;
@@ -77,10 +78,10 @@ export function renderScore(el, score, opts) {
   const leftFirst = showNames ? 20 + Math.min(170, longName * 7.8 + 18) : 30;
   const leftOther = showNames ? 20 + Math.min(80, Math.max(0, ...parts.map((p) => p.abbr.length)) * 7 + 18) : 30;
   const right = 20;
-  const begW = (m) => 38 + maxFifths * 10 + (m === 0 ? 30 : 0) + 6;
+  const begW = (m) => 38 + maxFifths * 10 + (m === 0 || (score.mp && score.mp[m] && score.mp[m].time) ? 30 : 0) + 6;
 
   // --- unidades: compasso normal ou pausa de vários compassos (só nas partes) ---
-  const breaksMM = (m) => { const p = mprops(score, m); return p.repStart || p.repEnd || p.volta || p.jump || p.marker || p.reh || p.bpm || p.tempoText || p.key != null || p.bar; };
+  const breaksMM = (m) => { const p = mprops(score, m); return p.repStart || p.repEnd || p.volta || p.jump || p.marker || p.reh || p.bpm || p.tempoText || p.key != null || p.bar || p.time || p.len; };
   const emptyMeasure = (m) => staves.every(({ staff }) => voicesIn(staff, m).length === 1 && staff.measures[m].length === 1 && staff.measures[m][0].mr && !staff.measures[m][0].dyn && !staff.measures[m][0].text) && !breaksMM(m);
   const units = [];
   for (let m = 0; m < nM; m++) {
@@ -201,13 +202,13 @@ export function renderScore(el, score, opts) {
           const pf = staffFifths(score, part, m - 1);
           if (p.key != null && pf !== f) st.addKeySignature(KEY_NAMES[f + 7], KEY_NAMES[pf + 7]);
         }
-        if (m === 0) st.addTimeSignature(timeStr);
+        if (timeShown(m)) st.addTimeSignature(timeStrAt(m));
         if (p.repStart) st.setBegBarType(vf.Barline.type.REPEAT_BEGIN);
         if (pl.repEnd) st.setEndBarType(vf.Barline.type.REPEAT_END);
         else if (mLast === nM - 1 || pl.bar === 'final') st.setEndBarType(vf.Barline.type.END);
         else if (pl.bar === 'double') st.setEndBarType(vf.Barline.type.DOUBLE);
         if (li === 0) {
-          if (first && m > 0) st.setMeasure(m + 1);
+          if (first && m > 0) st.setMeasure(pickup ? m : m + 1);
           const vt = voltaType(m);
           if (vt) st.setVoltaType(vt.type, vt.lab, -5);
           if (p.reh) st.setSection(p.reh, -38, 0, 16, true);
@@ -249,9 +250,9 @@ export function renderScore(el, score, opts) {
           if (inRange(g, m) || isSel(g, 0, m, 0)) mmr.setStyle({ fillStyle: SEL, strokeStyle: SEL });
           mmr.setStave(vstaves[li]).setContext(ctx).draw();
           const ev = staff.measures[m][0];
-          layout.boxes.push({ g, m, x0: x, x1: x + w, startX, top: vstaves[li].getYForLine(0), bot: vstaves[li].getYForLine(4), clef: clefAt(staff, m), fifths: staffFifths(score, staves[li].part, m), events: [{ t: 0, v: 0, len: mlen, x: startX, ys: [], ev }] });
+          layout.boxes.push({ g, m, x0: x, x1: x + w, startX, top: vstaves[li].getYForLine(0), bot: vstaves[li].getYForLine(4), clef: clefAt(staff, m), fifths: staffFifths(score, staves[li].part, m), events: [{ t: 0, v: 0, len: measureLenAt(score, m), x: startX, ys: [], ev }] });
         });
-        const col = { m, x0: x, x1: x + w, y0: vstaves[0].getYForLine(0) - 20, y1: vstaves[vstaves.length - 1].getYForLine(4) + 20, ticks: [[0, startX]], sys: si, mlen };
+        const col = { m, x0: x, x1: x + w, y0: vstaves[0].getYForLine(0) - 20, y1: vstaves[vstaves.length - 1].getYForLine(4) + 20, ticks: [[0, startX]], sys: si, mlen: measureLenAt(score, m) };
         u.ms.forEach((mm, j) => { layout.cols[mm] = { ...col, m: mm, x0: x + (w * j) / u.ms.length, x1: x + (w * (j + 1)) / u.ms.length, ticks: [[0, x + (w * j) / u.ms.length + 5]] }; });
         x += w;
         return;
@@ -322,10 +323,11 @@ export function renderScore(el, score, opts) {
           Object.values(groups).forEach((gp) => {
             try { allTuplets.push(new vf.Tuplet(gp.notes, { num_notes: gp.tup.n, notes_occupied: gp.tup.of, bracketed: true, location: dir < 0 ? -1 : 1 })); } catch (e) { /* ignora */ }
           });
-          const voice = new vf.Voice({ num_beats: score.timeNum, beat_value: score.timeDen }).setMode(vf.Voice.Mode.SOFT);
+          const [tn, td] = timeAt(score, m);
+          const voice = new vf.Voice({ num_beats: tn, beat_value: td }).setMode(vf.Voice.Mode.SOFT);
           voice.addTickables(notes);
           try {
-            const bcfg = { groups: vf.Beam.getDefaultBeamGroups(timeStr) };
+            const bcfg = { groups: vf.Beam.getDefaultBeamGroups(timeStrAt(m)) };
             if (multi) bcfg.maintain_stem_directions = true;
             allBeams.push(...vf.Beam.generateBeams(notes.filter((nn, i) => !evs[i].ev.mr), bcfg));
           } catch (e) { /* sem barras de colcheia */ }
@@ -357,7 +359,7 @@ export function renderScore(el, score, opts) {
       });
 
       // mapa de posições
-      const col = { m, x0: x, x1: x + w, y0: vstaves[0].getYForLine(0) - 20, y1: vstaves[vstaves.length - 1].getYForLine(4) + 20, ticks: [], sys: si, mlen };
+      const col = { m, x0: x, x1: x + w, y0: vstaves[0].getYForLine(0) - 20, y1: vstaves[vstaves.length - 1].getYForLine(4) + 20, ticks: [], sys: si, mlen: measureLenAt(score, m) };
       const tickX = new Map();
       perStaff.forEach(({ items, li }) => {
         const g = staves[li].g;

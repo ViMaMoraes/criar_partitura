@@ -1,5 +1,5 @@
 // Sintetizador simples (Web Audio) e reprodução da partitura.
-import { pitchMidi, evLen, measureLen, measureCount, mprops, tempoAt } from './model';
+import { pitchMidi, evLen, measureLenAt, measureCount, mprops, tempoAt } from './model';
 
 let ctx = null, master = null;
 
@@ -118,12 +118,15 @@ export function playOrder(score) {
 
 // Linha do tempo para tocar e para o MIDI (ticks na ordem de execução).
 export function buildTimeline(score) {
-  const mlen = measureLen(score);
   const order = playOrder(score);
+  // início (em ticks de execução) de cada compasso tocado; compassos podem ter tamanhos diferentes
+  const starts = [];
+  let accT = 0;
+  for (const m of order) { starts.push(accT); accT += measureLenAt(score, m); }
   const notes = [];
   const tempos = [];
   let lastBpm = null;
-  order.forEach((m, k) => { const b = tempoAt(score, m); if (b !== lastBpm) { tempos.push({ t: k * mlen, bpm: b }); lastBpm = b; } });
+  order.forEach((m, k) => { const b = tempoAt(score, m); if (b !== lastBpm) { tempos.push({ t: starts[k], bpm: b }); lastBpm = b; } });
   const octaves = (g, v, m, t) => {
     let s = 0;
     for (const sp of score.spanners || []) {
@@ -144,7 +147,7 @@ export function buildTimeline(score) {
         const open = new Map();
         order.forEach((m, k) => {
           const meas = tr[m] || [];
-          let t = k * mlen, rel = 0;
+          let t = starts[k], rel = 0;
           if (!meas.length) { open.clear(); return; }
           for (const ev of meas) {
             const len = evLen(ev);
@@ -186,7 +189,7 @@ export function buildTimeline(score) {
     }
   });
   notes.sort((a, b) => a.t - b.t);
-  return { notes, tempos, order, mlen, total: order.length * mlen };
+  return { notes, tempos, order, starts, total: accT };
 }
 
 // Converte ticks em segundos seguindo as mudanças de andamento.
@@ -216,7 +219,7 @@ export class Player {
     const clock = makeClock(tl);
     let k0 = tl.order.indexOf(fromMeasure);
     if (k0 < 0) k0 = 0;
-    const startTick = k0 * tl.mlen;
+    const startTick = tl.starts[k0] || 0;
     const startSec = clock.sec(startTick);
     this.notes = tl.notes.filter((n) => n.t >= startTick);
     this.idx = 0;
@@ -240,8 +243,9 @@ export class Player {
       const tick = clock.tick(startSec + (c.currentTime - this.t0));
       if (tick >= tl.total) { this.stop(); onEnd && onEnd(); return; }
       if (tick >= startTick) {
-        const k = Math.floor(tick / tl.mlen);
-        onTick && onTick(tl.order[k], tick - k * tl.mlen);
+        let k = 0;
+        while (k + 1 < tl.starts.length && tl.starts[k + 1] <= tick) k++;
+        onTick && onTick(tl.order[k], tick - tl.starts[k]);
       }
       this.raf = requestAnimationFrame(frame);
     };

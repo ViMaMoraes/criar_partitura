@@ -39,7 +39,7 @@ function toast(msg, ms = 2200) {
 const staves = () => M.staffList(S.score);
 const staffOf = (g) => staves()[g]?.staff;
 const partOf = (g) => staves()[g]?.part;
-const mlen = () => M.measureLen(S.score);
+const mlenAt = (m) => M.measureLenAt(S.score, m);
 const kf = (g, m = 0) => M.staffFifths(S.score, partOf(g) || { transpose: 0 }, m); // armadura escrita da pauta
 const nMeasures = () => M.measureCount(S.score);
 const trk = (g, v = 0, create = false) => M.track(staffOf(g), v || 0, create);
@@ -171,7 +171,7 @@ function setMode(mode) {
 
 function normalizeCursor(pos) {
   let { m, t } = pos;
-  if (t >= mlen() - 0.01) { m++; t = 0; }
+  if (t >= mlenAt(m) - 0.01) { m++; t = 0; }
   if (m >= nMeasures()) M.appendMeasures(S.score, 1);
   return { g: S.cur.g, v: S.cur.v || 0, m, t };
 }
@@ -661,7 +661,7 @@ function deleteSel() {
       for (let g = r.g0; g <= r.g1; g++) {
         const st = staffOf(g);
         for (let m = r.m0; m <= r.m1; m++) {
-          st.measures[m] = [M.measureRest(S.score)];
+          st.measures[m] = [M.measureRestAt(S.score, m)];
           if (st.voices) for (const v in st.voices) st.voices[v][m] = [];
         }
       }
@@ -1047,7 +1047,7 @@ $('#dlgProps').addEventListener('close', () => {
     sc.title = f.title.value.trim(); sc.subtitle = f.subtitle.value.trim(); sc.composer = f.composer.value.trim(); sc.lyricist = f.lyricist.value.trim();
     sc.tempo = Math.max(20, Math.min(400, +f.tempo.value || sc.tempo));
     sc.keyFifths = +f.key.value;
-    if (tn !== sc.timeNum || td !== sc.timeDen) { const old = M.measureLen(sc); sc.timeNum = tn; sc.timeDen = td; M.rebar(sc, old); }
+    if (tn !== sc.timeNum || td !== sc.timeDen) M.changeTime(sc, 0, tn, td);
   });
   S.sel = null; S.last = null; S.range = null; S.selSpanner = null; S.cur = { g: 0, v: 0, m: 0, t: 0 };
 });
@@ -1062,6 +1062,8 @@ const PALETTES = [
   { name: 'Dinâmicas', items: ['ppp', 'pp', 'p', 'mp', 'mf', 'f', 'ff', 'fff', 'sfz', 'fp'].map((d) => ['dyn:' + d, d, 'Dinâmica ' + d]).concat([['line:cresc', '𝆒', 'Crescendo (<)'], ['line:dim', '𝆓', 'Diminuendo (>)']]) },
   { name: 'Linhas', items: [['line:slur', '⌒', 'Ligadura de expressão (S)'], ['line:cresc', '<', 'Crescendo'], ['line:dim', '>', 'Diminuendo'], ['line:8va', '8va', 'Oitava acima'], ['line:8vb', '8vb', 'Oitava abaixo'], ['line:ped', 'Ped.', 'Pedal'], ['lineDel', '✕', 'Remover linhas da seleção']] },
   { name: 'Repetições e saltos', items: [['m:repStart', '𝄆', 'Início de repetição'], ['m:repEnd', '𝄇', 'Fim de repetição'], ['volta:1.', '1.', 'Casa 1'], ['volta:2.', '2.', 'Casa 2'], ['volta:3.', '3.', 'Casa 3'], ['mk:segno', '𝄋', 'Segno'], ['mk:coda', '𝄌', 'Coda'], ['j:D.C.', 'D.C.', 'Da Capo'], ['j:D.C. al Fine', 'D.C. al Fine', 'Da Capo al Fine'], ['j:D.C. al Coda', 'D.C. al Coda', 'Da Capo al Coda'], ['j:D.S.', 'D.S.', 'Dal Segno'], ['j:D.S. al Fine', 'D.S. al Fine', 'Dal Segno al Fine'], ['j:D.S. al Coda', 'D.S. al Coda', 'Dal Segno al Coda'], ['j:Fine', 'Fine', 'Fine'], ['j:To Coda', 'To Coda', 'Ao Coda']] },
+  { name: 'Fórmulas de compasso', items: ['2/4', '3/4', '4/4', '5/4', '6/4', '2/2', '3/8', '6/8', '9/8', '12/8', '5/8', '7/8'].map((t) => ['time:' + t, t, `Mudar para ${t} a partir do compasso selecionado`])
+    .concat([['pickup:480', 'Anac. 1', 'Anacruse de 1 tempo (semínima)'], ['pickup:960', 'Anac. 2', 'Anacruse de 2 tempos'], ['pickup:1440', 'Anac. 3', 'Anacruse de 3 tempos'], ['pickup:240', 'Anac. ♪', 'Anacruse de uma colcheia'], ['pickup:0', 'Sem anac.', 'Remover anacruse']]) },
   { name: 'Barras de compasso', items: [['bar:double', '‖', 'Barra dupla'], ['bar:final', '𝄂', 'Barra final'], ['brk', '↵', 'Quebra de linha antes do compasso']] },
   { name: 'Claves', items: [['clef:treble', '𝄞', 'Clave de Sol'], ['clef:bass', '𝄢', 'Clave de Fá'], ['clef:alto', '𝄡³', 'Clave de Dó (3ª linha)'], ['clef:tenor', '𝄡⁴', 'Clave de Dó (4ª linha)'], ['clef:treble8', '𝄞₈', 'Clave de Sol 8vb'], ['clef:percussion', '𝄥', 'Percussão']] },
   { name: 'Armaduras e andamento', items: [['key', '♯♭', 'Mudança de tonalidade…'], ['txt:tempoText', 'Allegro', 'Texto de andamento…'], ['txt:bpm', '♩=', 'Metrônomo…']] },
@@ -1111,6 +1113,22 @@ function runPalette(id) {
     case 'j': return toggleMprop('jump', arg, 'last');
     case 'bar': return toggleMprop('bar', arg, 'last');
     case 'brk': return toggleMprop('brk', true);
+    case 'time': {
+      const r = measureSel();
+      if (!r) return null;
+      const [n, d] = arg.split('/').map(Number);
+      edit(() => M.changeTime(S.score, r[0], n, d));
+      S.sel = null; S.range = null; S.last = null; S.cur = { g: S.cur.g, v: 0, m: Math.min(S.cur.m, nMeasures() - 1), t: 0 };
+      return toast(r[0] === 0 ? `Fórmula de compasso: ${arg}` : `${arg} a partir do compasso ${r[0] + 1}`);
+    }
+    case 'pickup': {
+      const ticks = +arg;
+      const full = M.timeAt(S.score, 0)[0] * (1920 / M.timeAt(S.score, 0)[1]);
+      if (ticks >= full) return toast('A anacruse precisa ser menor que o compasso');
+      edit(() => M.setPickup(S.score, ticks));
+      S.sel = null; S.range = null; S.last = null; S.cur = { g: S.cur.g, v: 0, m: 0, t: 0 };
+      return toast(ticks ? 'Anacruse criada no primeiro compasso' : 'Anacruse removida');
+    }
     case 'clef': return setClefChange(arg);
     case 'key': return openKeyChange();
     case 'txt': return openText(arg);

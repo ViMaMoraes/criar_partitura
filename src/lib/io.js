@@ -1,6 +1,6 @@
 // Importação/exportação: projeto (.mvcp), MusicXML (.musicxml/.xml/.mxl) e MIDI.
 import {
-  DUR_XML, evLen, measureLen, newScore, makePart, fitMeasure, measureRest, sortNotes, uid, BASES, staffFifths,
+  DUR_XML, evLen, measureLen, measureLenAt, timeAt, newScore, makePart, fitMeasure, measureRest, measureRestAt, sortNotes, uid, BASES, staffFifths,
   staffList, voicesIn, eventsWithTicks, eventCovering, mprops, setMprop, keyAt, track,
 } from './model';
 import { fromMSCX, fromMIDI } from './import-extra.js';
@@ -33,8 +33,8 @@ const r = (x) => Math.round(x);
 
 // ---------- MusicXML: exportação ----------
 export function toMusicXML(score) {
-  const mlen = measureLen(score);
   const nM = score.parts[0].staves[0].measures.length;
+  const pickup = !!(score.mp && score.mp[0] && score.mp[0].len);
   const L = [];
   L.push('<?xml version="1.0" encoding="UTF-8" standalone="no"?>');
   L.push('<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">');
@@ -83,7 +83,8 @@ export function toMusicXML(score) {
     const tiedIn = {};
     for (let m = 0; m < nM; m++) {
       const p = mprops(score, m);
-      L.push(`<measure number="${m + 1}">`);
+      const mlen = measureLenAt(score, m);
+      L.push(pickup && m === 0 ? '<measure number="0" implicit="yes">' : `<measure number="${pickup ? m : m + 1}">`);
       if (p.brk && m > 0) L.push('<print new-system="yes"/>');
       // barra esquerda: início de repetição / casa
       const vr = voltaRuns.find((x) => x.from === m);
@@ -93,10 +94,12 @@ export function toMusicXML(score) {
       // atributos
       const keyChanged = m > 0 && p.key != null;
       const clefChanges = part.staves.map((st, si) => (m > 0 && st.clefCh && st.clefCh[m] ? `<clef number="${si + 1}">${CLEF_XML[st.clefCh[m]] || CLEF_XML.treble}</clef>` : '')).join('');
-      if (m === 0 || keyChanged || clefChanges) {
+      const timeChanged = m > 0 && !!p.time;
+      if (m === 0 || keyChanged || clefChanges || timeChanged) {
         L.push('<attributes>');
         if (m === 0) L.push('<divisions>480</divisions>');
         if (m === 0 || keyChanged) L.push(`<key><fifths>${staffFifths(score, part, m)}</fifths></key>`);
+        if (timeChanged) L.push(`<time><beats>${p.time[0]}</beats><beat-type>${p.time[1]}</beat-type></time>`);
         if (m === 0) {
           L.push(`<time><beats>${score.timeNum}</beats><beat-type>${score.timeDen}</beat-type></time>`);
           if (part.staves.length > 1) L.push(`<staves>${part.staves.length}</staves>`);
@@ -321,7 +324,7 @@ export async function fromMusicXML(text) {
       const cur = {}; // staff -> v -> events
       const pend = {}; // `${st}` -> {dyn, harm, text, grace:[]}
       const pendStarts = []; // linhas que começam na próxima nota de uma pauta
-      let pos = 0, lastStart = {}; // tempo atual (em divisões); último início por pauta
+      let pos = 0, maxPos = 0, lastStart = {}; // tempo atual (em divisões); último início por pauta
       const P = (st) => (pend[st] = pend[st] || {});
       const tick = (d) => Math.round((d * 480) / divisions);
       const vOf = (st, xv) => {
@@ -342,8 +345,13 @@ export async function fromMusicXML(text) {
           });
           if (ch.querySelector('transpose') && mi === 0) transpose = (+q(ch, 'transpose chromatic') || 0) + 12 * (+q(ch, 'transpose octave-change') || 0);
           if (pIndex === 0 && ch.querySelector('key fifths')) writtenKeys[mi] = +q(ch, 'key fifths');
+          if (pIndex === 0 && mi > 0 && ch.querySelector('time beats')) {
+            const tb = +q(ch, 'time beats'), tt = +q(ch, 'time beat-type');
+            const prev = timeAt(score, mi - 1);
+            if (tb && [1, 2, 4, 8, 16].includes(tt) && (tb !== prev[0] || tt !== prev[1])) setMprop(score, mi, 'time', [tb, tt]);
+          }
         } else if (n === 'backup') pos -= +q(ch, 'duration') || 0;
-        else if (n === 'forward') pos += +q(ch, 'duration') || 0;
+        else if (n === 'forward') { pos += +q(ch, 'duration') || 0; maxPos = Math.max(maxPos, pos); }
         else if (n === 'barline') {
           if (ch.querySelector('repeat[direction="forward"]')) setMprop(score, mi, 'repStart', true);
           const bw = ch.querySelector('repeat[direction="backward"]');
@@ -422,6 +430,7 @@ export async function fromMusicXML(text) {
           }
           const startPos = pos;
           pos += d;
+          maxPos = Math.max(maxPos, pos);
           if (v < 0) continue;
           const list = ((cur[st] = cur[st] || {})[v] = cur[st][v] || []);
           // preenche buracos (voz que começa no meio do compasso)
@@ -484,6 +493,11 @@ export async function fromMusicXML(text) {
           list.push(ev);
         }
       }
+      // anacruse: o primeiro compasso tem menos tempo que a fórmula de compasso
+      if (pIndex === 0 && mi === 0) {
+        const actual = tick(maxPos), nominal = measureLenAt(score, 0);
+        if ((mEl.getAttribute('implicit') === 'yes' || actual < nominal - 1) && actual > 0 && actual < nominal - 1) setMprop(score, 0, 'len', actual);
+      }
       for (let st = 1; st <= nStaves; st++) {
         const sv = cur[st] || {};
         for (const v of [0, 1, 2, 3]) {
@@ -510,10 +524,10 @@ export async function fromMusicXML(text) {
       const build = (v) => Array.from({ length: nMall }, (_, mi) => {
         const evs = ((data[st] || {})[v] || [])[mi] || [];
         const extra = v > 0;
-        if (!evs.length) return extra ? [] : [measureRest(score)];
+        if (!evs.length) return extra ? [] : [measureRestAt(score, mi)];
         const plain = evs.filter((e) => e.mrTicks == null);
-        if (!plain.length) return extra ? [] : [measureRest(score)];
-        return fitMeasure(score, plain, extra);
+        if (!plain.length) return extra ? [] : [measureRestAt(score, mi)];
+        return fitMeasure(score, plain, extra, mi);
       });
       const staff = { clef: clefs[st] || (st === 1 ? 'treble' : 'bass'), measures: build(0) };
       if (clefCh[st]) staff.clefCh = clefCh[st];
