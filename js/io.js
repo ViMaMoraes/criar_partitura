@@ -556,7 +556,7 @@ export async function importFile(file) {
   const text = await file.text();
   if (name.endsWith('.mvcp') || name.endsWith('.json') || text.trim().startsWith('{')) {
     const s = JSON.parse(text);
-    if (!s.parts) throw new Error('Arquivo de projeto inválido');
+    if (!s.parts && !s.backup) throw new Error('Arquivo de projeto inválido');
     return s;
   }
   return fromMusicXML(text);

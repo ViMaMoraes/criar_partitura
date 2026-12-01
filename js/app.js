@@ -99,12 +99,13 @@ function autosave() {
   store.set('mvcp-current', S.score.id);
   if (!ok) toast('Sem espaço para salvar no aparelho. Use Arquivo → Salvar projeto.');
 }
-function loadScore(score, msg) {
+function loadScore(score, msg, keepHandle = false) {
   clearTimeout(S.welcome);
   player.stop();
   S.score = M.upgrade(score);
   if (!S.score.id) S.score.id = M.uid();
   S.undo = []; S.redo = []; S.sel = null; S.last = null; S.range = null; S.selSpanner = null;
+  if (!keepHandle) S.fileHandle = null;
   S.cur = { g: 0, v: 0, m: 0, t: 0 };
   S.voice = 0;
   S.view = null;
@@ -856,11 +857,79 @@ function stopPlay() {
 }
 
 // ---------- arquivos ----------
-async function openFile(file) {
+// ---------- salvar: Drive (compartilhar), mesmo arquivo no computador, ou download ----------
+const isAndroid = /Android/i.test(navigator.userAgent);
+async function writeHandle(handle, data) {
+  const w = await handle.createWritable();
+  await w.write(data);
+  await w.close();
+}
+async function saveFile(kind = 'mvcp', forceNew = false) {
+  const base = safeName(S.score.title);
+  let name, data, type, desc, exts;
+  if (kind === 'xml') { name = base + '.musicxml'; data = toMusicXML(S.score); type = 'application/vnd.recordare.musicxml+xml'; desc = 'MusicXML'; exts = ['.musicxml']; }
+  else if (kind === 'backup') {
+    const lib = store.get('mvcp-lib', {});
+    autosave();
+    const scores = Object.keys(lib).map((id) => store.get('mvcp-score-' + id, null)).filter(Boolean);
+    name = `MVCriaPartitura-backup-${new Date().toISOString().slice(0, 10)}.mvcp`;
+    data = JSON.stringify({ app: 'MVCriaPartitura', backup: true, date: new Date().toISOString(), scores });
+    type = 'application/json'; desc = 'Backup MVCriaPartitura'; exts = ['.mvcp'];
+  } else { name = base + '.mvcp'; data = JSON.stringify(S.score); type = 'application/json'; desc = 'Partitura MVCriaPartitura'; exts = ['.mvcp']; }
+
+  // Computador (Chrome/Edge): grava no mesmo arquivo da próxima vez
+  if (window.showSaveFilePicker && !isAndroid) {
+    try {
+      let handle = kind === 'mvcp' && !forceNew ? S.fileHandle : null;
+      if (!handle) handle = await window.showSaveFilePicker({ suggestedName: name, types: [{ description: desc, accept: { [type === 'application/json' ? 'application/json' : 'application/xml']: exts } }] });
+      await writeHandle(handle, data);
+      if (kind === 'mvcp') S.fileHandle = handle;
+      toast(`Salvo em "${handle.name}"`);
+      return;
+    } catch (e) {
+      if (e.name === 'AbortError') return;
+    }
+  }
+  // Android: abre o menu de compartilhar (escolha o Google Drive)
+  if (navigator.canShare && navigator.share) {
+    const tries = [new File([data], name, { type }), new File([data], name + '.txt', { type: 'text/plain' })];
+    for (const f of tries) {
+      if (!navigator.canShare({ files: [f] })) continue;
+      try {
+        await navigator.share({ files: [f], title: S.score.title });
+        toast('Pronto! Se escolheu o Drive, ele envia assim que houver internet.', 3500);
+        return;
+      } catch (e) {
+        if (e.name === 'AbortError') return;
+      }
+    }
+  }
+  download(name, data, type);
+  toast('Arquivo salvo em Downloads. Para guardar no Drive, envie-o pelo app do Drive.', 4000);
+}
+
+async function openFile(file, handle = null) {
   try {
     const s = await importFile(file);
+    if (s.backup) {
+      // backup completo: restaura todas as partituras neste aparelho
+      const lib = store.get('mvcp-lib', {});
+      let n = 0;
+      for (const sc of s.scores || []) {
+        if (!sc || !sc.parts) continue;
+        sc.id = sc.id || M.uid();
+        store.set('mvcp-score-' + sc.id, sc);
+        lib[sc.id] = { title: sc.title, composer: sc.composer, updated: Date.now() };
+        n++;
+      }
+      store.set('mvcp-lib', lib);
+      toast(`Backup restaurado: ${n} partitura(s). Veja em "Minhas partituras".`, 4000);
+      openLibrary();
+      return;
+    }
+    S.fileHandle = handle && /\.mvcp$/i.test(file.name) ? handle : null;
     const note = s.importNote; delete s.importNote;
-    loadScore(s, `Aberto: ${s.title} — ${s.parts.length} instrumento(s)${note ? '. ' + note : ''}`);
+    loadScore(s, `Aberto: ${s.title} — ${s.parts.length} instrumento(s)${note ? '. ' + note : ''}`, true);
   } catch (e) {
     console.error(e);
     toast(e.message || 'Não foi possível abrir o arquivo', 5000);
@@ -1139,9 +1208,20 @@ function runPalette(id) {
 // ---------- comandos ----------
 const CMD = {
   new: openNew, library: openLibrary, instruments: openInstruments, props: openProps,
-  open: () => $('#fileInput').click(),
-  save: () => download(safeName(S.score.title) + '.mvcp', JSON.stringify(S.score), 'application/json'),
-  exportXml: () => download(safeName(S.score.title) + '.musicxml', toMusicXML(S.score), 'application/vnd.recordare.musicxml+xml'),
+  open: async () => {
+    // computador: abre guardando o "caminho" do arquivo para salvar por cima depois
+    if (window.showOpenFilePicker && !isAndroid) {
+      try {
+        const [h] = await window.showOpenFilePicker({ multiple: false });
+        return openFile(await h.getFile(), h);
+      } catch (e) { if (e.name === 'AbortError') return; }
+    }
+    $('#fileInput').click();
+  },
+  save: () => saveFile('mvcp'),
+  saveAs: () => saveFile('mvcp', true),
+  backup: () => saveFile('backup'),
+  exportXml: () => saveFile('xml'),
   exportMidi: () => download(safeName(S.score.title) + '.mid', toMIDI(S.score, buildTimeline(S.score)), 'audio/midi'),
   print: openPrint,
   help: () => $('#dlgHelp').showModal(),
@@ -1400,7 +1480,7 @@ function onKey(e) {
     if (lk === 'k') { openText('harm'); return done(); }
     if (lk === 't') { openText('text'); return done(); }
     if (lk === 'm') { openText('reh'); return done(); }
-    if (lk === 's') { autosave(); toast('Salvo neste aparelho'); return done(); }
+    if (lk === 's') { autosave(); if (e.shiftKey) saveFile('mvcp', true); else if (S.fileHandle) saveFile('mvcp'); else toast('Salvo neste aparelho (use Arquivo → Salvar no Drive para uma cópia)'); return done(); }
     if (k === 'ArrowUp') { shiftPitch(12, true); return done(); }
     if (k === 'ArrowDown') { shiftPitch(-12, true); return done(); }
     if (k === 'Delete' || k === 'Backspace') { CMD.deleteMeasure(); return done(); }
@@ -1598,6 +1678,21 @@ function bind() {
   });
 }
 
+// Arquivo recebido pelo menu "Compartilhar / Enviar uma cópia" do Android (ex.: do app do Drive)
+async function openShared() {
+  if (!/[?&]shared=1/.test(location.search) || !('caches' in window)) return;
+  history.replaceState(null, '', location.pathname);
+  try {
+    const cache = await caches.open('mvcp-share');
+    const r = await cache.match('shared-file');
+    if (!r) return toast('Nenhum arquivo recebido');
+    const name = decodeURIComponent(r.headers.get('x-name') || 'partitura.mvcp');
+    const file = new File([await r.blob()], name);
+    await cache.delete('shared-file');
+    openFile(file);
+  } catch (e) { toast('Não foi possível abrir o arquivo recebido'); }
+}
+
 // ---------- início ----------
 function demoScore() {
   const s = M.newScore({ title: 'Minha primeira partitura', composer: 'MVCriaPartitura', parts: ['piano'], measures: 8, tempo: 96 });
@@ -1628,6 +1723,7 @@ function init() {
   changed();
   if (!saved) S.welcome = setTimeout(() => toast('Bem-vindo! Toque em "Notas" e depois na pauta para escrever.', 4000), 400);
 
+  openShared();
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
     navigator.serviceWorker.register('sw.js').catch(() => { /* sem modo offline */ });
   }

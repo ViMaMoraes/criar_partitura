@@ -26,6 +26,7 @@ A entrada de notas segue o jeito do MuseScore: modo **N**, letras **A–G**, dur
 - **Reprodução** com sintetizador interno e cursor acompanhando a música. Segue repetições, casas, D.C./D.S./Fine/Coda, mudanças de andamento, todas as vozes, quiálteras, enfeites, trinados e 8va.
 - **Arquivos**:
   - salva sozinho no aparelho ("Minhas partituras");
+  - **salva no Google Drive** e faz **backup de todas as partituras** (veja abaixo);
   - projeto `.mvcp`;
   - **abre arquivos do MuseScore** (`.mscz` / `.mscx`, versões 3 e 4), já separados por instrumento;
   - **importa e exporta MusicXML** (`.musicxml`, `.xml`, `.mxl`), compatível com o MuseScore, Sibelius, Finale e Dorico;
@@ -48,6 +49,14 @@ A entrada de notas segue o jeito do MuseScore: modo **N**, letras **A–G**, dur
 3. Ele abre em tela cheia como um app normal e funciona sem internet.
 
 Com um teclado Bluetooth (como o Book Cover Keyboard) todos os atalhos do MuseScore funcionam. Veja **Arquivo → Atalhos e ajuda**.
+
+## Salvar no Google Drive e backup
+
+- **Arquivo → Salvar no Drive**: no tablet abre o menu de compartilhar do Android; escolha **Drive** e a pasta. Funciona offline: o app do Drive envia quando a internet voltar. No Android o arquivo vai com o nome `Título.mvcp.txt` (o Chrome do Android só compartilha alguns tipos de arquivo); o app abre esse arquivo normalmente.
+- **Abrir do Drive**: **Arquivo → Abrir** (o Drive aparece no seletor de arquivos), ou no app do Drive: arquivo → **Enviar uma cópia** → **MVCriaPartitura** (com o app instalado).
+- **Backup de todas as partituras**: um único arquivo com tudo o que está no aparelho. Abrir esse arquivo restaura todas as partituras.
+- No computador (Chrome/Edge), o primeiro "Salvar" pergunta onde gravar e os próximos (Ctrl+S) gravam no mesmo arquivo.
+- No Android cada salvamento cria um arquivo novo no Drive (o Android não deixa um site gravar por cima de um arquivo do Drive).
 
 ## Rodar no computador
 
