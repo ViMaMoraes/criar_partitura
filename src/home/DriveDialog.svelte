@@ -16,11 +16,11 @@
   let copied = $state(false);
   const origin = location.origin;
 
-  const valid = $derived(/\.apps\.googleusercontent\.com$/.test(clientId.trim()));
+  const valid = $derived(Drive.isValidClientId(clientId));
 
   async function saveAndConnect() {
     error = '';
-    if (!valid) { error = 'O ID do cliente termina com ".apps.googleusercontent.com".'; return; }
+    if (!valid) { error = 'Esse não parece um ID do cliente. Ele tem o formato 123456789012-abc123….apps.googleusercontent.com (não use a "chave secreta" nem o número do projeto).'; return; }
     Drive.setClientId(clientId);
     editing = false;
     await connectNow();
@@ -30,7 +30,7 @@
     error = '';
     try {
       const ok = await Drive.connect();
-      if (!ok) error = 'O login não foi concluído. Tente de novo.';
+      if (!ok) error = 'O login não foi concluído. Se o Google mostrou "OAuth client was not found" (erro 401), o ID do cliente está errado ou foi apagado no Google Cloud: toque em "Trocar ID do cliente" e cole de novo.';
       else onClose(); // conectado: a sincronização continua sozinha (o andamento aparece no botão do Drive)
     } catch (e) {
       error = (e as Error).message;
@@ -78,7 +78,7 @@
             <button class="btn primary" disabled={busy} onclick={connectNow}>{busy ? 'Conectando…' : 'Conectar com o Google'}</button>
           {/if}
           {#if Drive.isEnabled()}<button class="btn" onclick={() => Drive.disconnect()}>Desconectar</button>{/if}
-          <button class="btn link" onclick={() => (editing = true)}>Trocar ID do cliente</button>
+          {#if !Drive.SITE_CLIENT_ID}<button class="btn link" onclick={() => (editing = true)}>Trocar ID do cliente</button>{/if}
         </div>
       {:else}
         <p>Para o app poder salvar no <b>seu</b> Drive, o Google exige uma "chave" (ID do cliente). É grátis e você faz uma vez só:</p>

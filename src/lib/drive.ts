@@ -45,9 +45,13 @@ export const getStatus = () => status;
 
 // ---------- configuração ----------
 // ID do cliente: o colado neste aparelho, ou o fixo do site (variável VITE_GOOGLE_CLIENT_ID no build do Cloudflare)
-export const SITE_CLIENT_ID: string = (import.meta.env.VITE_GOOGLE_CLIENT_ID || '').trim();
-export const getClientId = () => store.get<string>('mvcp-drive-client', '') || SITE_CLIENT_ID;
-export const setClientId = (id: string) => store.set('mvcp-drive-client', id.trim());
+// limpa espaços, aspas e quebras de linha que vêm junto ao copiar/colar
+export const cleanClientId = (v: string) => (v || '').replace(/[\s"'`]/g, '');
+export const isValidClientId = (v: string) => /^\d+-[a-z0-9]+\.apps\.googleusercontent\.com$/.test(cleanClientId(v));
+export const SITE_CLIENT_ID: string = isValidClientId(import.meta.env.VITE_GOOGLE_CLIENT_ID || '') ? cleanClientId(import.meta.env.VITE_GOOGLE_CLIENT_ID) : '';
+// o ID fixo do site vale mais que um ID antigo (talvez errado) colado no aparelho
+export const getClientId = () => SITE_CLIENT_ID || store.get<string>('mvcp-drive-client', '');
+export const setClientId = (id: string) => store.set('mvcp-drive-client', cleanClientId(id));
 export const isEnabled = () => !!getClientId() && store.get('mvcp-drive-on', false);
 
 // ---------- login (Google Identity Services) ----------
