@@ -1,7 +1,7 @@
 // MVCriaPartitura — editor (modo de entrada de notas no estilo MuseScore).
 import * as M from './lib/model';
 import { renderScore, hitTest, pitchFromY, drawCursor, drawShadow, drawPlayhead, findBox, VOICE_COLORS } from './lib/render.js';
-import { playTone, Player, buildTimeline, ensureAudio, setMasterVolume, setRealistic, isRealistic, renderWav } from './lib/audio.js';
+import { playTone, playHeld, Player, buildTimeline, ensureAudio, setMasterVolume, setRealistic, isRealistic, renderWav } from './lib/audio.js';
 import { toMusicXML, importFile, toMIDI, download, safeName } from './lib/io.js';
 import { instById, INSTRUMENTS, FAMILIES, DRUMS } from './lib/instruments';
 import { store, saveScore, restoreBackup, setThumb, allScores } from './lib/storage';
@@ -47,13 +47,15 @@ const measOf = (pos) => (pos && staffOf(pos.g) ? trk(pos.g, pos.v).measures[pos.
 const getEv = (pos) => { const ms = measOf(pos); return ms ? M.eventAt(ms, pos.t)?.ev || null : null; };
 const VNAMES = ['Voz 1', 'Voz 2', 'Voz 3', 'Voz 4'];
 
+let quietEntry = false; // o piano na tela toca a nota ele mesmo (enquanto a tecla estiver apertada)
 function playEvent(ev, g) {
-  if (!ev || ev.rest) return;
+  if (!ev || ev.rest || quietEntry) return;
   const part = partOf(g);
   if (part.inst === 'drumset') { ev.notes.forEach((p) => playPitch(p, g)); return; }
   ev.notes.forEach((p) => playTone(M.pitchMidi(p) + (part.transpose || 0), part.sound, 0, 0.5, 0.7, part.program));
 }
 function playPitch(p, g) {
+  if (quietEntry) return;
   const part = partOf(g) || { sound: 'piano', transpose: 0 };
   if (part.inst === 'drumset') { const d = DRUMS.find((x) => x.key === p.step + p.oct); return playTone(d ? d.gm : 38, 'drums', 0, 0.3, 0.8); }
   playTone(M.pitchMidi(p) + (part.transpose || 0), part.sound, 0, 0.5, 0.7, part.program);
@@ -1647,7 +1649,17 @@ function buildPiano() {
 function pianoPress(midi) {
   const pos = S.mode === 'input' ? S.cur : S.sel || { g: 0, m: 0 };
   const p = M.spell(midi, kf(pos.g, pos.m));
-  if (S.mode === 'input') { enterNote(p, false); return; }
+  const pp = partOf(pos.g);
+  if (pp && pp.inst === 'drumset') { // bateria: som curto, como uma batida
+    if (S.mode === 'input') enterNote(p, false); else playPitch(p, pos.g);
+    return null;
+  }
+  const release = playHeld(midi + ((pp && pp.transpose) || 0), pp?.sound || 'piano', 0.7, pp?.program);
+  if (S.mode === 'input') {
+    quietEntry = true;
+    try { enterNote(p, false); } finally { quietEntry = false; }
+    return release;
+  }
   const ev = getEv(S.sel);
   if (ev && !ev.rest) {
     edit(() => {
@@ -1657,8 +1669,7 @@ function pianoPress(midi) {
       e.notes[idx] = p; M.sortNotes(e.notes); S.sel.n = e.notes.indexOf(p);
     });
   }
-  const pp = partOf(S.sel ? S.sel.g : 0);
-  playTone(midi, pp?.sound || 'piano', 0, 0.5, 0.7, pp?.program);
+  return release;
 }
 
 // ---------- eventos ----------
@@ -1970,9 +1981,21 @@ function bind() {
     if (!k) return;
     e.preventDefault();
     k.classList.add('down');
-    setTimeout(() => k.classList.remove('down'), 180);
-    pianoPress(+k.dataset.midi);
+    const release = pianoPress(+k.dataset.midi);
+    held.set(e.pointerId, { k, release });
   });
+  // a nota continua soando até soltar o dedo / o botão do mouse
+  $('#pianoKeys').addEventListener('contextmenu', (e) => e.preventDefault()); // segurar a tecla não abre menu
+  const held = new Map();
+  const letGo = (e) => {
+    const h = held.get(e.pointerId);
+    if (!h) return;
+    held.delete(e.pointerId);
+    h.k.classList.remove('down');
+    if (h.release) h.release();
+  };
+  for (const t of ['pointerup', 'pointercancel']) window.addEventListener(t, letGo);
+  window.addEventListener('blur', () => { for (const id of [...held.keys()]) letGo({ pointerId: id }); });
 
   // diálogo de texto
   $('#textForm').addEventListener('submit', (e) => {

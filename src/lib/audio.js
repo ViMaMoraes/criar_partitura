@@ -239,7 +239,25 @@ function playClick(c, out, when, accent) {
 
 /** Toque curto ao escrever/selecionar uma nota (usa sample se já estiver baixado). */
 export function playTone(midi, sound = 'piano', when = 0, dur = 0.4, vel = 0.75, program = null) {
+  return toneTo(ensureAudio(), master, midi, sound, when, dur, vel, program);
+}
+
+/** Nota que soa enquanto a tecla estiver apertada. Devolve a função que solta a nota. */
+export function playHeld(midi, sound = 'piano', vel = 0.75, program = null) {
   const c = ensureAudio();
+  const hold = c.createGain();
+  hold.connect(master);
+  toneTo(c, hold, midi, sound, 0, 15, vel, program);
+  let done = false;
+  return () => {
+    if (done) return;
+    done = true;
+    hold.gain.setTargetAtTime(0.0001, c.currentTime, 0.07); // solta com um "release" curto
+    setTimeout(() => hold.disconnect(), 800);
+  };
+}
+
+function toneTo(c, master, midi, sound, when, dur, vel, program) {
   if (sound === 'drums') return playDrum(midi, when, vel, c, master);
   if (program && realistic && !banks.has(program)) loadBank(program);
   const bank = program && realistic && banks.get(program);
