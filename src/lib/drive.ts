@@ -304,11 +304,12 @@ export function start(): void {
   if (started) return;
   started = true;
   onChange(async (id, kind) => {
-    if (!isEnabled()) return;
     if (kind === 'deleted') {
+      // mesmo com o Drive desligado agora: guarda para mandar à lixeira quando reconectar
       const sm = await meta.get<SyncMeta>('sync:' + id);
       if (sm) { store.set('mvcp-drive-trash', [...trashQueue(), sm.fileId]); await meta.del('sync:' + id); }
     }
+    if (!isEnabled()) return;
     dirty.add(id);
     schedule();
   });

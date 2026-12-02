@@ -71,6 +71,7 @@
         </p>
         <p class="hint">Em outro aparelho (ou se este perder os dados), é só conectar de novo: as partituras voltam do Drive.
           Se a mesma partitura mudar em dois lugares, o app guarda as duas versões.</p>
+        <p class="hint">O app só acessa os arquivos que ele mesmo cria. <a href="privacidade.html" target="_blank" rel="noopener">Política de privacidade</a></p>
         <div class="row">
           {#if Drive.isEnabled() && status.state !== 'needs-auth'}
             <button class="btn primary" disabled={status.state === 'syncing'} onclick={syncAndClose}>{status.state === 'syncing' ? 'Sincronizando…' : 'Sincronizar agora'}</button>

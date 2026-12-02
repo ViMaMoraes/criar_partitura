@@ -2,10 +2,12 @@
 const CACHE = 'mvcp-__VERSION__';
 const FILES = __FILES__;
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
+  // a nova versão espera o usuário tocar em "Atualizar" (assim nada muda no meio da edição)
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)));
 });
+self.addEventListener('message', (e) => { if (e.data === 'skip-waiting') self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
-  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE && k !== 'mvcp-share').map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE && k !== 'mvcp-share' && k !== 'mvcp-sounds').map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
 // Rede primeiro (pega atualizações); sem internet, usa a cópia guardada.
 self.addEventListener('fetch', (e) => {

@@ -24,8 +24,11 @@ function serviceWorker(): Plugin {
   };
 }
 
+const BUILD = new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+
 export default defineConfig({
   base: './',
+  define: { __BUILD__: JSON.stringify(BUILD) },
   plugins: [svelte(), serviceWorker()],
   build: {
     outDir: 'dist',

@@ -4,7 +4,7 @@ import { renderScore, hitTest, pitchFromY, drawCursor, drawShadow, drawPlayhead,
 import { playTone, playHeld, Player, buildTimeline, ensureAudio, setMasterVolume, setRealistic, isRealistic, renderWav } from './lib/audio.js';
 import { toMusicXML, importFile, toMIDI, download, safeName } from './lib/io.js';
 import { instById, INSTRUMENTS, FAMILIES, DRUMS } from './lib/instruments';
-import { store, saveScore, restoreBackup, setThumb, allScores } from './lib/storage';
+import { store, saveScore, restoreBackup, setThumb, allScores, onChange } from './lib/storage';
 import { makeThumb } from './lib/thumbs';
 
 // Ligações com a interface nova (tela inicial, assistente, seletor de instrumentos)
@@ -130,6 +130,7 @@ function loadScore(score, msg, keepHandle = false) {
 let rafId = 0;
 function scheduleRender() { cancelAnimationFrame(rafId); rafId = requestAnimationFrame(renderNow); }
 function renderNow() {
+  if (!S.score) return;
   const wrap = $('#scoreWrap');
   const width = wrap.clientWidth - (window.innerWidth < 760 ? 12 : 32);
   try {
@@ -1496,6 +1497,12 @@ const CMD = {
   backup: () => saveFile('backup'),
   exportXml: () => saveFile('xml'),
   exportWav,
+  checkUpdate: async () => {
+    const f = window.mvcpCheckUpdate;
+    if (!f) { toast('Atualizações automáticas só funcionam no app instalado/publicado'); return; }
+    toast('Procurando atualização…', 4000);
+    if (!(await f())) toast('Você já está com a versão mais recente');
+  },
   mixer: openMixer,
   exportMidi: () => download(safeName(S.score.title) + '.mid', toMIDI(S.score, buildTimeline(S.score)), 'audio/midi'),
   print: openPrint,
@@ -2030,6 +2037,7 @@ function bind() {
   fm.realistic.addEventListener('change', () => { store.set('mvcp-realistic', fm.realistic.checked); applyAudioPrefs(); });
   $('#mixReset').addEventListener('click', () => { S.score.mix = {}; player.setMix(S.score); autosave(); openMixer(); });
   applyAudioPrefs();
+  $('#buildInfo').textContent = 'versão de ' + __BUILD__;
   $('#dlgInstCh').addEventListener('close', () => {
     if ($('#dlgInstCh').returnValue !== 'ok') return;
     const v = $('#dlgInstCh select').value;
@@ -2123,6 +2131,13 @@ export function initEditor(h) {
   buildPiano();
   bind();
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && S.score) flush(); });
+  // partitura excluída na tela inicial: o editor esquece dela (senão seria salva de novo ao sair do app)
+  onChange((id, kind) => {
+    if (kind !== 'deleted' || !S.score || S.score.id !== id) return;
+    clearTimeout(saveTimer);
+    player.stop();
+    S.score = null; S.undo = []; S.redo = []; S.sel = null; S.range = null;
+  });
   window.MVCP = S; // útil para depuração
 }
 

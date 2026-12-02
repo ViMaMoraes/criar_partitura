@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacidade — MVCriaPartitura</title>
+<link rel="icon" href="icons/icon.svg">
+<style>
+  :root { --bg: #f4f6fa; --panel: #fff; --text: #1d2330; --muted: #5d6679; --accent: #1a73e8; --line: #dde2ea; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #1a1d24; --panel: #242833; --text: #e7eaf0; --muted: #9aa3b5; --accent: #6ea8ff; --line: #3a4150; } }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 16px 64px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 24px 22px; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  h2 { font-size: 18px; margin: 26px 0 6px; }
+  .muted { color: var(--muted); }
+  a { color: var(--accent); }
+  code { background: var(--bg); padding: 1px 6px; border-radius: 6px; }
+</style>
+</head>
+<body>
+<main>
+  <div class="card">
+    <h1>Política de privacidade</h1>
+    <p class="muted">MVCriaPartitura · atualizada em dezembro de 2026</p>
+
+    <p>O MVCriaPartitura é um editor de partituras que funciona no navegador ou instalado como aplicativo. Ele não tem servidor próprio para guardar dados de usuários: suas partituras ficam no seu aparelho e, se você quiser, no <b>seu</b> Google Drive.</p>
+
+    <h2>O que fica guardado e onde</h2>
+    <ul>
+      <li><b>No seu aparelho:</b> as partituras, as miniaturas e as preferências (zoom, volume, etc.) ficam no armazenamento do navegador. Ninguém além de você tem acesso.</li>
+      <li><b>No seu Google Drive (opcional):</b> se você conectar o Drive, cada partitura é salva como um arquivo <code>.mvcp</code> na pasta <b>MVCriaPartitura</b> do seu Drive.</li>
+    </ul>
+
+    <h2>Uso dos dados do Google</h2>
+    <ul>
+      <li>O app pede apenas a permissão <code>drive.file</code>: ele só consegue ver e alterar os arquivos que <b>ele mesmo criou</b>. O restante do seu Drive fica inacessível para o app.</li>
+      <li>Os dados do Drive são usados só para salvar, sincronizar e excluir as suas partituras, a pedido seu. Eles não são enviados a terceiros, vendidos, usados para publicidade nem para treinar modelos de inteligência artificial.</li>
+      <li>O acesso é feito diretamente do seu aparelho para o Google. O app não recebe nem guarda sua senha; o Google entrega um acesso temporário (1 hora), guardado só no seu aparelho.</li>
+      <li>Você pode desconectar a qualquer momento no app (☁ Drive → Desconectar) e remover o acesso em <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>.</li>
+    </ul>
+    <p>O uso de informações recebidas das APIs do Google segue a <a href="https://developers.google.com/terms/api-services-user-data-policy">Política de dados do usuário dos serviços de API do Google</a>, incluindo os requisitos de uso limitado.</p>
+
+    <h2>O que não fazemos</h2>
+    <ul>
+      <li>Não há cadastro, anúncios, rastreamento nem estatísticas de uso.</li>
+      <li>Não coletamos nome, e-mail ou qualquer dado pessoal.</li>
+    </ul>
+
+    <h2>Serviços externos</h2>
+    <ul>
+      <li><b>Google</b> (login e Drive), só se você conectar o Drive.</li>
+      <li><b>GitHub</b>: os sons dos instrumentos são baixados de um repositório público na primeira vez que você toca cada instrumento. Nenhum dado seu é enviado.</li>
+      <li><b>Cloudflare</b>: hospeda os arquivos do site.</li>
+    </ul>
+
+    <h2>Excluir seus dados</h2>
+    <p>Excluir uma partitura no app apaga do aparelho e manda o arquivo do Drive para a lixeira do Drive. Para apagar tudo, exclua a pasta <b>MVCriaPartitura</b> do seu Drive e limpe os dados do site no navegador.</p>
+
+    <p class="muted" style="margin-top:28px"><a href="./">← Voltar ao MVCriaPartitura</a></p>
+  </div>
+</main>
+</body>
+</html>

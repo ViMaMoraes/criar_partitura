@@ -78,6 +78,10 @@ npm run build    # gera a versão final em dist/
 npm run check    # verifica os tipos (TypeScript + Svelte)
 ```
 
+## Atualizações do app
+
+Quando sai uma versão nova, o app instalado mostra **"Nova versão do app disponível → Atualizar agora"** (ele confere ao abrir, ao voltar para o app e a cada 30 minutos). Também dá para conferir em **Arquivo → Procurar atualização do app**, que mostra a data da versão instalada. Atualizar troca só o app: as partituras e os sons baixados continuam no aparelho.
+
 ## Publicar (Cloudflare)
 
 O `wrangler.jsonc` já diz ao Cloudflare para rodar o build (`npm run build`) e publicar a pasta `dist/`.
