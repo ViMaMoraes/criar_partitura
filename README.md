@@ -62,6 +62,7 @@ Com um teclado Bluetooth (como o Book Cover Keyboard) todos os atalhos do MuseSc
   - Excluir uma partitura no app manda o arquivo para a **lixeira do Drive** (recuperável por 30 dias).
   - O app só acessa os arquivos que ele mesmo cria (permissão `drive.file`).
   - Precisa de um **ID do cliente OAuth** do Google Cloud (grátis); o app mostra o passo a passo e o endereço a cadastrar.
+  - No tablet/celular e no app instalado, o login vai para a página do Google e volta (a janelinha não funciona no app instalado do Android). Para isso, o ID do cliente precisa ter o endereço do site em **URIs de redirecionamento autorizados** (ex.: `https://partitura.mmoraes.com.br/`).
   - O ID pode ser colado em cada aparelho, ou ficar fixo no site com a variável de build `VITE_GOOGLE_CLIENT_ID` no Cloudflare (veja abaixo).
   - Sem servidor, o Google libera o acesso por 1 hora de cada vez; depois aparece "Continuar sincronizando" (um toque).
 - **Arquivo → Salvar arquivo / enviar**: manda uma cópia pelo menu de compartilhar do Android (Drive, e-mail…). No computador, grava no mesmo arquivo.

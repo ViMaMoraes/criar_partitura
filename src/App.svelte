@@ -27,6 +27,7 @@
   onMount(async () => {
     Drive.onStatus((s) => (drive = s));
     Drive.onPulled(() => { if (view === 'home') homeVersion++; });
+    Drive.onBeforeLeave(() => Editor.saveAll());
     Drive.start();
     Editor.initEditor({
       home: (o?: { toast?: string }) => {

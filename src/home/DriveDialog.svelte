@@ -38,6 +38,11 @@
       busy = false;
     }
   }
+  let copiedR = $state(false);
+  async function copyRedirect() {
+    try { await navigator.clipboard.writeText(Drive.REDIRECT_URI); copiedR = true; setTimeout(() => (copiedR = false), 2000); } catch { /* noop */ }
+  }
+  function tryRedirect() { Drive.setUseRedirect(true); connectNow(); }
   async function syncAndClose() {
     await Drive.syncNow();
     if (Drive.getStatus().state === 'ok') onClose();
@@ -71,6 +76,9 @@
         </p>
         <p class="hint">Em outro aparelho (ou se este perder os dados), é só conectar de novo: as partituras voltam do Drive.
           Se a mesma partitura mudar em dois lugares, o app guarda as duas versões.</p>
+        {#if busy && !Drive.usesRedirect()}
+          <p class="hint">A janela do Google não abriu ou ficou travada? <button class="btn link" onclick={tryRedirect}>Entrar pela página do Google</button></p>
+        {/if}
         <p class="hint">O app só acessa os arquivos que ele mesmo cria. <a href="privacidade.html" target="_blank" rel="noopener">Política de privacidade</a></p>
         <div class="row">
           {#if Drive.isEnabled() && status.state !== 'needs-auth'}
@@ -89,6 +97,9 @@
           <li>Em <b>APIs e serviços → Tela de consentimento OAuth</b> (ou <i>Google Auth Platform</i>): tipo <b>Externo</b>, nome do app e seu e-mail. Em <b>Público / Usuários de teste</b>, adicione <b>o seu e-mail</b>.</li>
           <li>Em <b>Credenciais → Criar credenciais → ID do cliente OAuth</b>, escolha <b>Aplicativo da Web</b>. Em <b>Origens JavaScript autorizadas</b>, adicione exatamente:
             <div class="origin"><code>{origin}</code><button class="btn" onclick={copyOrigin}>{copied ? 'Copiado!' : 'Copiar'}</button></div>
+          </li>
+          <li>Em <b>URIs de redirecionamento autorizados</b> (usado no tablet/celular), adicione:
+            <div class="origin"><code>{Drive.REDIRECT_URI}</code><button class="btn" onclick={copyRedirect}>{copiedR ? 'Copiado!' : 'Copiar'}</button></div>
           </li>
           <li>Toque em <b>Criar</b>, copie o <b>ID do cliente</b> (termina com <i>.apps.googleusercontent.com</i>) e cole aqui:</li>
         </ol>

@@ -80,10 +80,62 @@ const tokenValid = () => {
   return t && t.exp > Date.now() + 60_000 ? t.v : null;
 };
 
+// ---------- login por redirecionamento (tablet/celular e app instalado) ----------
+// No app instalado no Android a janelinha do Google abre numa aba separada que não consegue
+// devolver o login ao app. Por isso, nesses casos, a própria página vai ao Google e volta.
+export const REDIRECT_URI = location.origin + location.pathname.replace(/[^/]*$/, '');
+const standalone = () => window.matchMedia?.('(display-mode: standalone)').matches || (navigator as unknown as { standalone?: boolean }).standalone === true;
+const mobile = () => /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
+export const usesRedirect = () => store.get<boolean>('mvcp-drive-redirect', false) || standalone() || mobile();
+export function setUseRedirect(v: boolean): void { store.set('mvcp-drive-redirect', v); }
+
+function connectByRedirect(): void {
+  const st = Math.random().toString(36).slice(2) + Date.now().toString(36);
+  sessionStorage.setItem('mvcp-drive-state', st);
+  store.set('mvcp-drive-state', st);
+  beforeLeave.forEach((f) => { try { f(); } catch { /* noop */ } });
+  const p = new URLSearchParams({
+    client_id: getClientId(),
+    redirect_uri: REDIRECT_URI,
+    response_type: 'token',
+    scope: SCOPE,
+    include_granted_scopes: 'true',
+    state: st,
+    prompt: store.get('mvcp-drive-on', false) ? 'select_account' : 'consent',
+  });
+  location.assign('https://accounts.google.com/o/oauth2/v2/auth?' + p.toString());
+}
+const beforeLeave: (() => void)[] = [];
+/** Chamado antes de sair para a página do Google (o editor salva o que estiver aberto). */
+export function onBeforeLeave(fn: () => void): void { beforeLeave.push(fn); }
+
+/** Volta do Google: lê o acesso que veio no endereço (#access_token=…). */
+function readRedirectResult(): boolean {
+  const h = location.hash;
+  if (!h || !/(access_token|error)=/.test(h)) return false;
+  const p = new URLSearchParams(h.slice(1));
+  const expected = sessionStorage.getItem('mvcp-drive-state') || store.get<string>('mvcp-drive-state', '');
+  history.replaceState(null, '', location.pathname + location.search); // tira o token do endereço
+  if (!p.get('state') || p.get('state') !== expected) return false;
+  sessionStorage.removeItem('mvcp-drive-state');
+  store.set('mvcp-drive-state', '');
+  const tok = p.get('access_token');
+  if (tok) {
+    store.set('mvcp-drive-token', { v: tok, exp: Date.now() + (+(p.get('expires_in') || 3600)) * 1000 });
+    store.set('mvcp-drive-on', true);
+    setStatus({ state: 'ok', message: '' });
+    return true;
+  }
+  const err = p.get('error') || '';
+  setStatus({ state: 'needs-auth', message: err === 'access_denied' ? 'Login cancelado' : 'O Google recusou o login (' + err + ')' });
+  return false;
+}
+
 /** Conecta (abre a janela do Google). Precisa ser chamado a partir de um toque do usuário. */
 export async function connect(): Promise<boolean> {
   const clientId = getClientId();
   if (!clientId) throw new Error('Cole o ID do cliente do Google primeiro');
+  if (usesRedirect()) { connectByRedirect(); return new Promise(() => { /* a página vai para o Google */ }); }
   await loadGis();
   return new Promise((resolve) => {
     const client = window.google!.accounts.oauth2.initTokenClient({
@@ -313,6 +365,7 @@ export function start(): void {
     dirty.add(id);
     schedule();
   });
+  readRedirectResult();
   window.addEventListener('online', () => syncNow());
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncNow(); });
   if (isEnabled()) syncNow();
