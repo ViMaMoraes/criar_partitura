@@ -234,12 +234,24 @@ dd { margin: 0; color: var(--muted); }
 }
 
 @media print {
-  @page { size: A4; margin: 12mm; }
-  body { display: block; overflow: visible; background: #fff; }
+  /* margem zero: o navegador não põe título, endereço, data e número de página; as margens já estão no desenho */
+  @page { size: A4; margin: 0; }
+  html, body { display: block; overflow: visible; background: #fff; margin: 0; padding: 0; }
   body > *:not(#printArea) { display: none !important; }
   #printArea { display: block !important; }
-  #printArea svg { width: 100%; height: auto; display: block; page-break-after: always; break-after: page; }
+  #printArea .print-page { width: 210mm; height: 296.5mm; overflow: hidden; page-break-after: always; break-after: page; }
+  #printArea .print-page:last-child { page-break-after: auto; break-after: auto; }
+  #printArea svg { width: 210mm; height: 296.5mm; display: block; }
 }
+/* Barra de layout (visualização de página) */
+.layout-bar { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 80; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; justify-content: center;
+  background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); padding: 8px 12px; max-width: calc(100% - 24px); font-size: 14px; }
+.layout-bar .lb-item { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.layout-bar button { min-width: 36px; min-height: 36px; border-radius: 9px; border: 1px solid var(--line); background: var(--panel-2); color: var(--text); font: inherit; font-weight: 700; cursor: pointer; }
+.layout-bar .lb-item > span { min-width: 42px; text-align: center; font-variant-numeric: tabular-nums; }
+.layout-bar .lb-pages { color: var(--muted); }
+.layout-bar .lb-more { padding: 0 12px; font-weight: 500; }
+
 
 /* Mixer */
 .mix-parts { display: flex; flex-direction: column; gap: 6px; max-height: 50vh; overflow: auto; margin-bottom: 10px; }
@@ -272,3 +284,5 @@ dd { margin: 0; color: var(--muted); }
 /* Botão para voltar a acompanhar a música */
 .follow-btn { position: fixed; right: 16px; bottom: 76px; z-index: 90; min-height: 44px; padding: 0 16px; border-radius: 22px; border: 0;
   background: var(--accent); color: #fff; font: inherit; font-weight: 600; box-shadow: var(--shadow); cursor: pointer; animation: dlg-in .16s ease-out; }
+
+.pv #toast, .pv .follow-btn { bottom: 150px; }

@@ -136,8 +136,10 @@ function renderNow() {
   try {
     if (S.view != null && !S.score.parts[S.view]) S.view = null;
     S.layout = renderScore($('#score'), S.score, {
-      zoom: S.zoom, width, sel: S.mode === 'normal' ? S.sel : (S.last ? { ...S.last } : null),
+      // na visualização de página, 100% = a folha inteira cabe na largura da tela
+      zoom: S.pageView ? S.zoom * Math.min(1.4, width / 1130) : S.zoom, width, sel: S.mode === 'normal' ? S.sel : (S.last ? { ...S.last } : null),
       range: S.range, only: S.view, multiRest: S.view != null, selSpanner: S.selSpanner, placeholders: true,
+      page: S.pageView, pageView: S.pageView,
     });
   } catch (e) {
     console.error(e);
@@ -146,6 +148,7 @@ function renderNow() {
   }
   if (S.mode === 'input') drawCursor(S.layout, S.cur.g, S.cur.m, S.cur.t, S.cur.v || 0);
   updateUI();
+  updateLayoutBar();
 }
 
 function ensureVisible(g, m) {
@@ -1274,23 +1277,22 @@ function printScore(which) {
     tmp.style.cssText = 'position:absolute;left:-99999px;top:0;width:1000px';
     document.body.appendChild(tmp);
     const only = v === 'grade' ? null : +v;
-    const lay = renderScore(tmp, S.score, { zoom: 1, width: 1000, only, multiRest: only != null });
+    const lay = renderScore(tmp, S.score, { zoom: 1, only, multiRest: only != null, page: true });
     lay.overlay.remove();
     const svg = tmp.querySelector('svg');
-    const W = lay.W, pageH = W * 1.414;
-    let start = 0;
-    const pages = [];
-    lay.systems.forEach((s) => { if (s.y1 - start > pageH && s.y0 > start) { pages.push([start, s.y0]); start = s.y0; } });
-    pages.push([start, lay.H]);
     const doc = document.createElement('div');
     doc.className = 'print-doc';
-    pages.forEach(([a, b]) => {
+    for (let pg = 0; pg < lay.pages; pg++) {
       const c = svg.cloneNode(true);
-      c.setAttribute('viewBox', `0 ${a} ${W} ${b - a}`);
+      c.setAttribute('viewBox', `0 ${pg * lay.pageH} ${lay.W} ${lay.pageH}`);
+      c.setAttribute('preserveAspectRatio', 'xMidYMin meet');
       c.removeAttribute('width'); c.removeAttribute('height');
       c.style.width = ''; c.style.height = '';
-      doc.appendChild(c);
-    });
+      const sheet = document.createElement('div');
+      sheet.className = 'print-page';
+      sheet.appendChild(c);
+      doc.appendChild(sheet);
+    }
     area.appendChild(doc);
     tmp.remove();
   }
@@ -1343,10 +1345,43 @@ function applyInstruments(list) {
   S.sel = null; S.last = null; S.range = null; S.selSpanner = null; S.cur = { g: 0, v: 0, m: 0, t: 0 }; S.view = null;
 }
 
+// Barra de layout (visualização de página): tamanho da pauta, compassos por linha e espaço entre linhas
+function updateLayoutBar() {
+  const bar = $('#layoutBar');
+  if (!bar) return;
+  bar.hidden = !S.pageView;
+  $('#scoreWrap').style.paddingBottom = S.pageView ? '130px' : '';
+  document.body.classList.toggle('pv', !!S.pageView);
+  if (!S.pageView) return;
+  const st = curStyle();
+  $('#lbWhat').textContent = S.view != null ? 'Partes' : 'Grade';
+  $('#lbScale').textContent = Math.round((st.scale || 1) * 100) + '%';
+  $('#lbPer').textContent = st.perLine ? String(st.perLine) : 'auto';
+  $('#lbGap').textContent = String(st.sysGap == null ? 20 : st.sysGap);
+  $('#lbPages').textContent = S.layout && S.layout.pages ? `${S.layout.pages} página${S.layout.pages > 1 ? 's' : ''}` : '';
+}
+function quickStyle(e) {
+  const btn = e && e.target && e.target.closest('[data-q]');
+  if (!btn) return;
+  const [what, dir] = btn.dataset.q.split(':');
+  const d = +dir;
+  edit(() => {
+    const st = { ...curStyle() };
+    if (what === 'scale') st.scale = Math.max(0.5, Math.min(2, Math.round(((st.scale || 1) + d * 0.05) * 100) / 100));
+    if (what === 'per') st.perLine = Math.max(0, Math.min(16, (st.perLine || 0) + d));
+    if (what === 'gap') st.sysGap = Math.max(0, Math.min(200, (st.sysGap == null ? 20 : st.sysGap) + d * 10));
+    S.score[styleKey()] = st;
+  });
+}
+
 // Formato → Estilo (como no MuseScore)
+// estilo da vista atual: a grade tem o seu, as partes têm outro (como no MuseScore)
+const styleKey = () => (S.view != null ? 'partStyle' : 'style');
+const curStyle = () => S.score[styleKey()] || (S.view != null ? { ...(S.score.style || {}), hideEmpty: false } : {});
 function openStyle() {
-  const st = S.score.style || {};
+  const st = curStyle();
   const f = $('#dlgStyle form');
+  $('#dlgStyle h2').textContent = S.view != null ? 'Estilo das partes' : 'Estilo da grade';
   f.scale.value = Math.round((st.scale || 1) * 100);
   f.staffGap.value = Math.round((st.staffGap || 1) * 100);
   f.sysGap.value = st.sysGap == null ? 20 : st.sysGap;
@@ -1360,7 +1395,7 @@ function applyStyle() {
   const f = $('#dlgStyle form');
   const clamp = (v, a, b, d) => { const n = +v; return Number.isFinite(n) ? Math.max(a, Math.min(b, n)) : d; };
   edit(() => {
-    S.score.style = {
+    S.score[styleKey()] = {
       scale: clamp(f.scale.value, 50, 200, 100) / 100,
       staffGap: clamp(f.staffGap.value, 60, 250, 100) / 100,
       sysGap: clamp(f.sysGap.value, 0, 200, 20),
@@ -1528,6 +1563,8 @@ const CMD = {
   mixer: openMixer,
   exportMidi: () => download(safeName(S.score.title) + '.mid', toMIDI(S.score, buildTimeline(S.score)), 'audio/midi'),
   print: openPrint,
+  pageView: () => { S.pageView = !S.pageView; store.set('mvcp-pageview', S.pageView); $('[data-cmd="pageView"]').classList.toggle('on', S.pageView); scheduleRender(); },
+  styleQuick: (e) => quickStyle(e),
   style: openStyle,
   help: () => $('#dlgHelp').showModal(),
   undo, redo,
@@ -1559,7 +1596,7 @@ const CMD = {
   transposeUp: () => transpose(1), transposeDown: () => transpose(-1), transposeDlg: openTranspose,
   rangeMode: () => { S.rangeMode = !S.rangeMode; updateUI(); toast(S.rangeMode ? 'Faixa: toque na primeira nota e depois na última' : 'Faixa desligada'); },
 };
-function runCmd(name) { closeMenus(); if (CMD[name]) CMD[name](); }
+function runCmd(name, e) { closeMenus(); if (CMD[name]) CMD[name](name === 'styleQuick' ? e : undefined); }
 
 function setZoom(z) {
   S.zoom = Math.max(0.4, Math.min(3, z));
@@ -1917,7 +1954,7 @@ function onKey(e) {
 function bind() {
   document.addEventListener('click', (e) => {
     const cmd = e.target.closest('[data-cmd]');
-    if (cmd) { e.preventDefault(); runCmd(cmd.dataset.cmd); return; }
+    if (cmd) { e.preventDefault(); runCmd(cmd.dataset.cmd, e); return; }
     const menuBtn = e.target.closest('[data-menu]');
     if (menuBtn) {
       const menu = $('#menu-' + menuBtn.dataset.menu);
@@ -2155,6 +2192,8 @@ export function initEditor(h) {
   buildPalettes();
   bindDialogs();
   S.zoom = store.get('mvcp-zoom', window.innerWidth < 760 ? 0.8 : 1);
+  S.pageView = store.get('mvcp-pageview', false);
+  $('[data-cmd="pageView"]').classList.toggle('on', S.pageView);
   if (store.get('mvcp-piano', false)) $('#piano').hidden = false;
   if (store.get('mvcp-pal', window.innerWidth >= 1000)) $('#palettePanel').hidden = false;
   buildPiano();

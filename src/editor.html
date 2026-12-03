@@ -48,6 +48,7 @@
     <button class="btn play" data-cmd="play" title="Tocar / pausar (Espaço)" aria-label="Tocar">▶</button>
     <button class="btn icon" data-cmd="mixer" title="Mixer, metrônomo e som" aria-label="Mixer">🎚</button>
     <label class="tempo" title="Andamento (semínimas por minuto)">♩=<input id="tempoInput" type="number" min="20" max="400" inputmode="numeric"></label>
+    <button class="btn icon" data-cmd="pageView" title="Visualização de página (A4, como vai imprimir)" aria-label="Visualização de página">📄</button>
     <div class="zoom">
       <button class="btn icon" data-cmd="zoomOut" aria-label="Diminuir zoom">−</button>
       <span id="zoomLabel">100%</span>
@@ -121,6 +122,14 @@
 
   <footer class="status" id="status"></footer>
   <div id="toast" role="status"></div>
+  <div id="layoutBar" class="layout-bar" hidden>
+    <b id="lbWhat">Grade</b>
+    <span class="lb-item">Tamanho <button type="button" data-cmd="styleQuick" data-q="scale:-1" aria-label="Diminuir">−</button><span id="lbScale">100%</span><button type="button" data-cmd="styleQuick" data-q="scale:1" aria-label="Aumentar">+</button></span>
+    <span class="lb-item">Compassos por linha <button type="button" data-cmd="styleQuick" data-q="per:-1" aria-label="Menos">−</button><span id="lbPer">auto</span><button type="button" data-cmd="styleQuick" data-q="per:1" aria-label="Mais">+</button></span>
+    <span class="lb-item">Espaço entre linhas <button type="button" data-cmd="styleQuick" data-q="gap:-1" aria-label="Menos">−</button><span id="lbGap">20</span><button type="button" data-cmd="styleQuick" data-q="gap:1" aria-label="Mais">+</button></span>
+    <span id="lbPages" class="lb-pages"></span>
+    <button type="button" class="lb-more" data-cmd="style">Mais opções…</button>
+  </div>
   <button id="followBtn" class="follow-btn" hidden>▶ Seguir a música</button>
   <input type="file" id="fileInput" hidden>
   <div id="printArea"></div>
@@ -171,7 +180,8 @@
   <dialog id="dlgPrint">
     <form method="dialog" class="dlg small">
       <h2>Imprimir / salvar PDF</h2>
-      <p class="hint">Escolha o que imprimir. Cada item começa numa página nova. Para gerar PDF, escolha "Salvar como PDF" na tela de impressão.</p>
+      <p class="hint">Escolha o que imprimir. Cada item começa numa página nova. Para gerar PDF, escolha "Salvar como PDF" na tela de impressão.
+        Use 📄 (visualização de página) para ver e ajustar as páginas antes.</p>
       <div id="printList" class="print-list"></div>
       <div class="print-quick">
         <button type="button" class="btn" id="printAll">Marcar tudo</button>

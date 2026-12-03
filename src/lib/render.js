@@ -117,8 +117,9 @@ function measureMinWidth(score, staves, m) {
       let sw = 0;
       for (const ev of meas) {
         if (ev.mr) { sw += 60; continue; }
-        const base = ev.dur >= 960 ? 46 : ev.dur >= 480 ? 38 : ev.dur >= 240 ? 32 : 28;
-        sw += base + (ev.dots ? 8 : 0) + (ev.notes.some((n) => n.alter) ? 10 : 0) + (ev.grace ? 18 * ev.grace.length : 0) +
+        // larguras próximas às do MuseScore (pausas ocupam um pouco menos que notas)
+        const base = (ev.dur >= 1920 ? 44 : ev.dur >= 960 ? 40 : ev.dur >= 480 ? 32 : ev.dur >= 240 ? 26 : 23) * (ev.rest ? 0.85 : 1);
+        sw += base + (ev.dots ? 8 : 0) + ((ev.notes || []).some((n) => n.alter) ? 10 : 0) + (ev.grace ? 18 * ev.grace.length : 0) +
           Math.max(0, ...verses(ev).map((x) => x.length * 7 - base)) + (ev.arp ? 10 : 0);
       }
       w = Math.max(w, sw);
@@ -131,9 +132,15 @@ function measureMinWidth(score, staves, m) {
 export function renderScore(el, score, opts) {
   const vf = VF();
   const zoom = opts.zoom || 1;
-  const st0 = score.style || {};
+  const onlyIdx = opts.only != null && score.parts[opts.only] ? opts.only : null;
+  // as partes têm o próprio estilo (como no MuseScore); se não tiver, usa o da grade
+  const st0 = (onlyIdx != null && score.partStyle) || score.style || {};
   const scale = st0.scale || 1; // tamanho da pauta
-  const W = Math.max(480, Math.floor((opts.width || el.clientWidth || 900) / (zoom * scale)));
+  // Modo página (A4): largura fixa, margens e quebras de página. 1 mm = PAGE_W / 210 unidades.
+  const page = !!opts.page;
+  const PAGE_W = 1130, PAGE_H = Math.round(PAGE_W * 297 / 210), MX = page ? 64 : 0;
+  const W = page ? Math.round(PAGE_W / scale) : Math.max(480, Math.floor((opts.width || el.clientWidth || 900) / (zoom * scale)));
+  const pageH = page ? PAGE_H / scale : 0;
   const gapF = st0.staffGap || 1, sysGap = st0.sysGap == null ? 20 : st0.sysGap, noteF = st0.noteSpacing || 1, perLine = st0.perLine || 0;
   const only = opts.only != null && score.parts[opts.only] ? opts.only : null;
   const staves = staffList(score).map((x, g) => ({ ...x, g })).filter((x) => only == null || x.p === only).map((x, oi) => ({ ...x, oi }));
@@ -146,9 +153,9 @@ export function renderScore(el, score, opts) {
 
   const showNames = only == null;
   const longName = Math.max(0, ...parts.map((p) => p.name.length));
-  const leftFirst = showNames ? 20 + Math.min(170, longName * 7.8 + 18) : 30;
-  const leftOther = showNames ? 20 + Math.min(80, Math.max(0, ...parts.map((p) => p.abbr.length)) * 7 + 18) : 30;
-  const right = 20;
+  const leftFirst = MX + (showNames ? 20 + Math.min(170, longName * 7.8 + 18) : 10);
+  const leftOther = MX + (showNames ? 20 + Math.min(80, Math.max(0, ...parts.map((p) => p.abbr.length)) * 7 + 18) : 10);
+  const right = MX + 20;
   const begW = (m) => 38 + maxFifths * 10 + (m === 0 || (score.mp && score.mp[m] && score.mp[m].time) ? 30 : 0) + 6;
 
   // --- unidades: compasso normal ou pausa de vários compassos (só nas partes) ---
@@ -186,16 +193,11 @@ export function renderScore(el, score, opts) {
     s.widths = s.widths.map((w) => w * f);
   });
 
-  // --- posições verticais ---
-  const anyEv = (staff, fn) => [staff.measures, ...Object.values(staff.voices || {})].some((tr) => tr.some((ms) => ms.some(fn)));
+  // --- posições verticais: o espaço de cada linha depende do que há nela (como no MuseScore) ---
   const nVerses = staves.map(({ staff }) => { let n = 0; [staff.measures, ...Object.values(staff.voices || {})].forEach((tr) => tr.forEach((ms) => ms.forEach((e) => { n = Math.max(n, verseCount(e)); }))); return n; });
-  const hasLyrics = nVerses.map((n) => n > 0);
-  const hasDyn = staves.map(({ staff }) => anyEv(staff, (e) => e.dyn));
-  const hasHair = staves.map(({ g }) => (score.spanners || []).some((sp) => sp.g === g && ['cresc', 'dim', 'ped', '8vb'].includes(sp.type)));
-  const hasDiag = staves.map(({ staff }) => anyEv(staff, (e) => e.diagram));
-  const hasFig = staves.map(({ staff }) => anyEv(staff, (e) => e.fig));
   const topOf = (m) => { const p = mprops(score, m); return m === 0 || p.volta || p.reh || p.bpm || p.tempoText || p.jump || p.marker; };
-  let y = score.title || score.composer || only != null || opts.placeholders ? 120 : 30;
+  const OY = page ? 40 : 0; // margem de cima da página
+  let y = (score.title || score.composer || only != null || opts.placeholders ? 120 : 30) + OY;
   const emptyIn = (staff, ms) => ms.every((m) => {
     const tr = [staff.measures[m], ...Object.values(staff.voices || {}).map((v) => v[m] || [])];
     return tr.every((meas) => meas.every((e) => e.rest && !e.dyn && !e.text && !e.harm));
@@ -206,24 +208,107 @@ export function renderScore(el, score, opts) {
     if (!keepParts.size) keepParts.add(staves[0].p);
     sys.vis = staves.filter((x) => keepParts.has(x.p));
   });
-  for (const s of systems) {
+  const CLEF_TOP = { treble: 38, treble8: 38, percussion: 38, bass: 26, alto: 32, tenor: 30 }; // nota na linha de cima
+  const DIA = { C: 0, D: 1, E: 2, F: 3, G: 4, A: 5, B: 6 };
+  const spanIn = (sp, ms) => sp.a.m <= ms[ms.length - 1] && sp.b.m >= ms[0];
+  // quanto a pauta precisa acima da linha de cima (top) e abaixo da de baixo (bot), nesta linha
+  const extent = (x, ms) => {
+    let top = 12, bot = 12, dyn = false, nv = 0, fig = false, diag = false;
+    const tracks = [x.staff.measures, ...Object.values(x.staff.voices || {})];
+    for (const m of ms) {
+      const topLine = CLEF_TOP[clefAt(x.staff, m)] ?? 38;
+      for (const tr of tracks) for (const ev of tr[m] || []) {
+        if (ev.dyn) dyn = true;
+        nv = Math.max(nv, verseCount(ev));
+        if (ev.fig) fig = true;
+        if (ev.diagram) diag = true;
+        if (ev.harm || ev.text) top = Math.max(top, 34);
+        if ((ev.art && ev.art.length) || ev.fing || ev.tie) { top = Math.max(top, 20); bot = Math.max(bot, 20); }
+        if (ev.rest || !ev.notes || !ev.notes.length) continue;
+        const ns = [...ev.notes, ...(ev.grace || []).flatMap((gr) => gr.notes || [])];
+        const ys = ns.map((n) => (topLine - (n.oct * 7 + (DIA[n.step] ?? 0))) * 5); // y abaixo da linha de cima
+        const hi = Math.min(...ys), lo = Math.max(...ys);
+        const up = ev.stem ? ev.stem > 0 : (hi + lo) / 2 > 20;
+        top = Math.max(top, -(up && ev.dur < 1920 ? hi - 36 : hi - 7));
+        bot = Math.max(bot, (!up && ev.dur < 1920 ? lo + 36 : lo + 7) - 40);
+      }
+    }
+    for (const sp of score.spanners || []) {
+      if (sp.g !== x.g || !spanIn(sp, ms)) continue;
+      if (sp.type === 'cresc' || sp.type === 'dim') dyn = true;
+      else if (sp.type === 'ped' || sp.type === '8vb') bot = Math.max(bot, 48);
+      else if (sp.type === '8va') top = Math.max(top, 32);
+      else { top = Math.max(top, 18); bot = Math.max(bot, 18); }
+    }
+    if (dyn) bot = Math.max(bot, 46);
+    if (nv) bot = Math.max(bot, (dyn ? 60 : 38) + (nv - 1) * 18 + 8);
+    if (fig) bot = Math.max(bot, (dyn ? 46 : 0) + 64);
+    if (diag) top = Math.max(top, 104);
+    return { top, bot, dyn, nv, fig, diag };
+  };
+  const anyTab = staves.some((x) => x.part.tab && instById(x.part.inst).tuning);
+  const pageEnd = (pg) => (pg + 1) * pageH - 50;
+  let prevEnd = y;
+  systems.forEach((s, si) => {
+    s.flags = s.vis.map((x) => extent(x, s.measures));
     s.staffY = [];
     s.tabY = [];
-    s.y0 = y;
-    y += 30 + (s.measures.some(topOf) ? 34 : 0);
-    s.vis.forEach(({ s: si, part, oi }, li) => {
-      if (hasDiag[oi]) y += 92;
-      s.staffY[li] = y;
-      const nextSamePart = si < part.staves.length - 1;
-      const step = (nextSamePart ? 80 : 100) * gapF + (hasLyrics[oi] ? 26 + (nVerses[oi] - 1) * 18 : 0) + (hasDyn[oi] || hasHair[oi] ? 16 : 0) + (hasLyrics[oi] && (hasDyn[oi] || hasHair[oi]) ? 10 : 0) + (hasFig[oi] ? 34 : 0);
-      const tuning = part.tab && si === 0 && instById(part.inst).tuning;
-      if (tuning) { s.tabY[li] = y + step - 20; y += step + (tuning.length - 1) * 13 + 50; }
-      else y += step;
+    const topExtra = s.measures.some(topOf) ? 30 : 0;
+    // posição de cada pauta em relação à linha de cima da primeira
+    const rel = [];
+    let ry = 0;
+    s.vis.forEach((x, li) => {
+      if (li > 0) {
+        const same = s.vis[li - 1].p === x.p;
+        ry += 40 + Math.max((same ? 40 : 56) * gapF, s.flags[li - 1].bot + s.flags[li].top);
+      }
+      rel.push(ry);
+      const tuning = anyTab && x.part.tab && x.s === 0 && instById(x.part.inst).tuning;
+      if (tuning) {
+        // tablatura logo abaixo da pauta: tabY = posição da TabStave (linhas começam 52 abaixo)
+        const tabRel = ry + 40 + Math.max(0, s.flags[li].bot - 20);
+        s.tabY[li] = tabRel;
+        ry = tabRel + 52 + (tuning.length - 1) * 13 - 40;
+        s.flags[li] = { ...s.flags[li], bot: 25 };
+      }
     });
-    y += sysGap;
-    s.y1 = y;
+    const sysTop = Math.max(si === 0 ? 20 : 36, s.flags[0].top + topExtra);
+    const sysBot = s.flags[s.flags.length - 1].bot;
+    let first = si === 0 ? prevEnd + sysTop : prevEnd + sysTop + sysGap; // linha de cima da 1ª pauta
+    // quebra de página: a linha inteira vai para a próxima página se não couber
+    if (page) {
+      const pg = Math.floor((first - sysTop) / pageH);
+      if (first + ry + 40 + sysBot > pageEnd(pg) && si > 0) first = (pg + 1) * pageH + OY + 30 + sysTop;
+      s.page = Math.floor((first - sysTop) / pageH);
+    }
+    s.y0 = first - sysTop;
+    s.vis.forEach((x, li) => { s.staffY[li] = first + rel[li] - 40; if (s.tabY[li] != null) s.tabY[li] = first + s.tabY[li]; });
+    s.y1 = first + ry + 40 + sysBot;
+    prevEnd = s.y1;
+  });
+  // páginas: distribui o espaço que sobra entre as linhas (a última página só se estiver quase cheia)
+  let nPages = 1;
+  if (page) {
+    nPages = Math.max(1, ...systems.map((x) => x.page + 1));
+    for (let pg = 0; pg < nPages; pg++) {
+      const on = systems.filter((x) => x.page === pg);
+      if (on.length < 2) continue;
+      const free = pageEnd(pg) - on[on.length - 1].y1;
+      const top0 = pg === 0 ? on[0].y0 : pg * pageH;
+      const used = on[on.length - 1].y1 - top0;
+      if (pg === nPages - 1 && used < (pageEnd(pg) - top0) * 0.7) continue;
+      const add = Math.min(free / (on.length - 1), 90);
+      on.forEach((x, k) => {
+        const d = add * k;
+        if (!d) return;
+        x.y0 += d; x.y1 += d;
+        x.staffY = x.staffY.map((v) => v + d);
+        x.tabY = x.tabY.map((v) => (v == null ? v : v + d));
+      });
+    }
   }
-  const H = y + 30;
+  y = prevEnd;
+  const H = page ? nPages * pageH : y + 30;
 
   el.innerHTML = '';
   const renderer = new vf.Renderer(el, vf.Renderer.Backends.SVG);
@@ -236,17 +321,26 @@ export function renderScore(el, score, opts) {
   svg.style.width = W * zoom * scale + 'px';
   svg.style.height = H * zoom * scale + 'px';
   svg.classList.add('score-svg');
-  svg.insertBefore(svgEl('rect', { x: 0, y: 0, width: W, height: H, fill: '#fff', stroke: 'none' }), svg.firstChild);
+  if (page && opts.pageView) {
+    const bg = svgEl('g', { class: 'pages-bg' });
+    bg.appendChild(svgEl('rect', { x: 0, y: 0, width: W, height: H, fill: '#d9dde4', stroke: 'none' }));
+    for (let pg = 0; pg < nPages; pg++) bg.appendChild(svgEl('rect', { x: 0, y: pg * pageH + (pg ? 10 : 0), width: W, height: pageH - (pg ? 20 : 10), fill: '#fff', stroke: 'none' }));
+    svg.insertBefore(bg, svg.firstChild);
+  } else svg.insertBefore(svgEl('rect', { x: 0, y: 0, width: W, height: H, fill: '#fff', stroke: 'none' }), svg.firstChild);
+  // número da página no canto de cima (da 2ª em diante, como no MuseScore)
+  if (page) for (let pg = 1; pg < nPages; pg++) {
+    svgEl('text', { x: pg % 2 ? MX : W - MX, y: pg * pageH + 50, 'text-anchor': pg % 2 ? 'start' : 'end', 'font-family': 'Georgia, serif', 'font-size': 16, 'font-weight': 'bold', fill: '#111', stroke: 'none' }, svg).textContent = String(pg + 1);
+  }
 
   // Cabeçalho
   const serif = 'Georgia, serif';
   const txt = (attrs, s) => { svgEl('text', { fill: '#111', stroke: 'none', 'font-family': serif, ...attrs }, svg).textContent = s; };
   // Textos do cabeçalho; no editor, os vazios aparecem em cinza para tocar e escrever (como no MuseScore)
   const HEAD = [
-    ['title', { x: W / 2, y: 50, 'text-anchor': 'middle', 'font-size': 30 }, 'Título'],
-    ['subtitle', { x: W / 2, y: 76, 'text-anchor': 'middle', 'font-size': 16, fill: '#333' }, 'Subtítulo'],
-    ['composer', { x: W - right, y: 100, 'text-anchor': 'end', 'font-size': 14 }, 'Compositor(a)'],
-    ['lyricist', { x: leftFirst, y: 100, 'font-size': 13 }, 'Letrista'],
+    ['title', { x: W / 2, y: 50 + OY, 'text-anchor': 'middle', 'font-size': 30 }, 'Título'],
+    ['subtitle', { x: W / 2, y: 76 + OY, 'text-anchor': 'middle', 'font-size': 16, fill: '#333' }, 'Subtítulo'],
+    ['composer', { x: W - right, y: 100 + OY, 'text-anchor': 'end', 'font-size': 14 }, 'Compositor(a)'],
+    ['lyricist', { x: leftFirst, y: 100 + OY, 'font-size': 13 }, 'Letrista'],
   ];
   for (const [field, attrs, ph] of HEAD) {
     if (field === 'lyricist' && only != null) continue;
@@ -256,9 +350,9 @@ export function renderScore(el, score, opts) {
     if (!val) { a.fill = '#a7b0c0'; a['font-style'] = 'italic'; }
     txt(a, val || ph);
   }
-  if (only != null) txt({ x: leftFirst, y: 40, 'font-size': 17, 'font-weight': 'bold' }, parts[0].name);
+  if (only != null) txt({ x: page ? MX : leftFirst, y: 40 + OY, 'font-size': 17, 'font-weight': 'bold' }, parts[0].name);
 
-  const layout = { W, H, zoom: zoom * scale, boxes: [], systems, cols: [], svg, only };
+  const layout = { W, H, zoom: zoom * scale, boxes: [], systems, cols: [], svg, only, pages: nPages, pageH };
   const seq = {}; // `${g}:${v}` -> [{ev, note, sys, m, t}] para ligaduras e linhas
   const sel = opts.sel;
   const isSel = (g, v, m, t) => sel && sel.g === g && (sel.v || 0) === v && sel.m === m && Math.abs(sel.t - t) < 0.01;
@@ -518,7 +612,7 @@ export function renderScore(el, score, opts) {
           if (ev.dyn) svgEl('text', { x: cx, y: bot + 36, 'text-anchor': 'middle', 'font-family': 'Times New Roman, serif', 'font-style': 'italic', 'font-weight': 'bold', 'font-size': 17, fill: color, stroke: 'none' }, svg).textContent = ev.dyn;
           vs.forEach((txt, k) => {
             if (!txt) return;
-            svgEl('text', { x: cx, y: bot + (hasDyn[staves[li].oi] || hasHair[staves[li].oi] ? 60 : 38) + k * 18, 'text-anchor': 'middle', 'font-family': 'Arial, sans-serif', 'font-size': 13, fill: color, stroke: 'none' }, svg).textContent = txt;
+            svgEl('text', { x: cx, y: bot + (sys.flags[li].dyn ? 60 : 38) + k * 18, 'text-anchor': 'middle', 'font-family': 'Arial, sans-serif', 'font-size': 13, fill: color, stroke: 'none' }, svg).textContent = txt;
           });
         }));
       });

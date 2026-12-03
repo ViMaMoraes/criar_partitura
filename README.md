@@ -52,6 +52,13 @@ A entrada de notas segue o jeito do MuseScore: modo **N**, letras **A–G**, dur
 
 Com um teclado Bluetooth (como o Book Cover Keyboard) todos os atalhos do MuseScore funcionam. Veja **Arquivo → Atalhos e ajuda**.
 
+## Impressão e visualização de página
+
+- **📄 Visualização de página:** mostra a grade ou a parte exatamente como vai sair na folha A4, com uma barra para ajustar o **tamanho da pauta**, os **compassos por linha** e o **espaço entre linhas** (e quantas páginas ficou).
+- A grade e as partes têm **estilos separados** (como no MuseScore): ajuste a parte sem mexer na grade.
+- O espaço entre as linhas depende do que há nelas (dinâmicas, letra, notas agudas/graves) e a página é preenchida por igual.
+- A impressão/PDF sai **limpa**: sem título do site, endereço, data e números de página do navegador; o número da página fica no canto de cima, a partir da 2ª.
+
 ## Onde ficam as partituras
 
 - **No aparelho:** no banco de dados do navegador (IndexedDB), com centenas de MB de espaço. O app pede ao navegador armazenamento "persistente" para ele não apagar os dados sozinho. Partituras de versões antigas (localStorage) são migradas na primeira abertura, e a cópia antiga continua guardada.
