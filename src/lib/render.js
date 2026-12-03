@@ -732,6 +732,22 @@ export function renderScore(el, score, opts) {
     });
   });
 
+  // Áreas das barras de compasso (só no editor): ali a tela não rola, para dar para arrastar
+  // a barra com o dedo ou a caneta e mudar a largura do compasso.
+  if (opts.placeholders) {
+    const hg = svgEl('g', { class: 'bar-handles' }, svg);
+    const hw = Math.max(12, 30 / (zoom * scale));
+    const seen = new Set();
+    for (const b of layout.boxes) {
+      if (b.mm) continue;
+      const col = layout.cols[b.m];
+      const key = b.m + ':' + (col ? col.sys : b.top);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const y0 = col ? col.y0 : b.top - 14, y1 = col ? col.y1 : b.bot + 14;
+      svgEl('rect', { x: b.x1 - hw / 2, y: y0, width: hw, height: y1 - y0, fill: '#000', 'fill-opacity': 0, stroke: 'none', 'data-bar': b.m }, hg);
+    }
+  }
   layout.overlay = svgEl('g', { class: 'overlay' }, svg);
   return layout;
 }
