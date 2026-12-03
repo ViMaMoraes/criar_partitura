@@ -160,16 +160,21 @@ export function renderScore(el, score, opts) {
 
   // --- unidades: compasso normal ou pausa de vários compassos (só nas partes) ---
   const breaksMM = (m) => { const p = mprops(score, m); return p.repStart || p.repEnd || p.volta || p.jump || p.marker || p.reh || p.bpm || p.tempoText || p.key != null || p.bar || p.time || p.len; };
-  const emptyMeasure = (m) => staves.every(({ staff }) => voicesIn(staff, m).length === 1 && staff.measures[m].length === 1 && staff.measures[m][0].mr && !staff.measures[m][0].dyn && !staff.measures[m][0].text) && !breaksMM(m);
+  const restOnly = (e) => e.rest && !e.dyn && !e.text && !e.harm && !(e.art && e.art.length) && !verses(e).some(Boolean) && !e.instCh;
+  const emptyMeasure = (m) => staves.every(({ staff }) => [staff.measures[m], ...Object.values(staff.voices || {}).map((v) => v[m] || [])].every((meas) => meas.every(restOnly)))
+    && !breaksMM(m) && !(score.spanners || []).some((sp) => sp.a.m <= m && sp.b.m >= m && staves.some((x) => x.g === sp.g));
+  // juntar pausas: opção do Estilo (padrão: ligado nas partes, desligado na grade, como no MuseScore)
+  const multiRest = st0.mmRest != null ? !!st0.mmRest : !!opts.multiRest;
+  const stretch = st0.stretch || {}; // largura de cada compasso (arrastando a barra)
   const units = [];
   for (let m = 0; m < nM; m++) {
     const prev = units[units.length - 1];
-    if (opts.multiRest && emptyMeasure(m)) {
+    if (multiRest && emptyMeasure(m)) {
       if (prev && prev.mm) prev.ms.push(m); else units.push({ ms: [m], mm: true });
     } else units.push({ ms: [m], mm: false });
   }
   units.forEach((u) => { if (u.ms.length < 2) u.mm = false; });
-  const unitW = (u) => (u.mm ? 130 : measureMinWidth(score, staves, u.ms[0]) * noteF);
+  const unitW = (u) => (u.mm ? 130 : measureMinWidth(score, staves, u.ms[0]) * noteF * Math.max(0.3, Math.min(4, stretch[u.ms[0]] || 1)));
 
   // --- distribui em sistemas (linhas) ---
   const systems = [];
@@ -444,7 +449,7 @@ export function renderScore(el, score, opts) {
           if (inRange(g, m) || isSel(g, 0, m, 0)) mmr.setStyle({ fillStyle: SEL, strokeStyle: SEL });
           mmr.setStave(vstaves[li]).setContext(ctx).draw();
           const ev = staff.measures[m][0];
-          layout.boxes.push({ g, m, x0: x, x1: x + w, startX, top: vstaves[li].getYForLine(0), bot: vstaves[li].getYForLine(4), clef: clefAt(staff, m), fifths: staffFifths(score, staves[li].part, m), events: [{ t: 0, v: 0, len: measureLenAt(score, m), x: startX, ys: [], ev }] });
+          layout.boxes.push({ g, m, mm: true, x0: x, x1: x + w, startX, top: vstaves[li].getYForLine(0), bot: vstaves[li].getYForLine(4), clef: clefAt(staff, m), fifths: staffFifths(score, staves[li].part, m), events: [{ t: 0, v: 0, len: measureLenAt(score, m), x: startX, ys: [], ev }] });
         });
         const col = { m, x0: x, x1: x + w, y0: vstaves[0].getYForLine(0) - 20, y1: vstaves[vstaves.length - 1].getYForLine(4) + 20, ticks: [[0, startX]], sys: si, mlen: measureLenAt(score, m) };
         u.ms.forEach((mm, j) => { layout.cols[mm] = { ...col, m: mm, x0: x + (w * j) / u.ms.length, x1: x + (w * (j + 1)) / u.ms.length, ticks: [[0, x + (w * j) / u.ms.length + 5]] }; });

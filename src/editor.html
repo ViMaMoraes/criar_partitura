@@ -207,8 +207,11 @@
       </div>
       <label class="radio"><input type="checkbox" name="hideEmpty"> Esconder pautas vazias (a partir da 2ª linha, como no MuseScore)</label>
       <label class="radio"><input type="checkbox" name="showTempo"> Mostrar o andamento (♩ =) no início</label>
+      <label class="radio"><input type="checkbox" name="mmRest"> Juntar compassos de pausa (um bloco com o número de compassos)</label>
+      <p class="hint">Largura de um compasso: segure a barra do fim do compasso e arraste para os lados (ou selecione e use { e }).</p>
       <p class="hint">Vale para a tela, a impressão e o PDF.</p>
       <div class="actions">
+        <button type="button" class="btn" id="styleWidths">Restaurar larguras dos compassos</button>
         <button type="button" class="btn" id="styleReset">Restaurar padrão</button>
         <button value="cancel" class="btn">Cancelar</button>
         <button value="ok" class="btn primary">Aplicar</button>
@@ -325,6 +328,7 @@
             <dt>Ctrl + T</dt><dd>Texto de expressão · Ctrl + M: marca de ensaio</dd>
             <dt>Paletas</dt><dd>Repetições, casas, D.C./D.S., claves, tom, andamento, ornamentos…</dd>
             <dt>Dois dedos</dt><dd>Pinça para dar zoom</dd>
+            <dt>Barra do compasso</dt><dd>Segure e arraste para os lados: compasso mais estreito ou mais largo ({ e } com o compasso selecionado)</dd>
             <dt>🎚</dt><dd>Mixer: volume, mudo e solo por instrumento, metrônomo e contagem</dd>
           </dl>
         </div>

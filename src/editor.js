@@ -1389,6 +1389,8 @@ function openStyle() {
   f.perLine.value = st.perLine || 0;
   f.hideEmpty.checked = !!st.hideEmpty;
   f.showTempo.checked = !S.score.hideTempo;
+  f.mmRest.checked = st.mmRest != null ? !!st.mmRest : S.view != null;
+  $('#styleWidths').hidden = !st.stretch || !Object.keys(st.stretch).length;
   $('#dlgStyle').showModal();
 }
 function applyStyle() {
@@ -1396,6 +1398,8 @@ function applyStyle() {
   const clamp = (v, a, b, d) => { const n = +v; return Number.isFinite(n) ? Math.max(a, Math.min(b, n)) : d; };
   edit(() => {
     S.score[styleKey()] = {
+      ...curStyle(),
+      mmRest: f.mmRest.checked,
       scale: clamp(f.scale.value, 50, 200, 100) / 100,
       staffGap: clamp(f.staffGap.value, 60, 250, 100) / 100,
       sysGap: clamp(f.sysGap.value, 0, 200, 20),
@@ -1795,7 +1799,7 @@ function closeHeaderEdit(save) {
 }
 
 function onScoreClick(e) {
-  if (!S.layout || pinch.active || pinch.justEnded) return;
+  if (!S.layout || pinch.active || pinch.justEnded || suppressClick) return;
   const hdr = e.target.closest && e.target.closest('[data-field]');
   if (hdr) { startHeaderEdit(hdr.getAttribute('data-field')); return; }
   const pt = scorePoint(e);
@@ -1852,11 +1856,82 @@ function onScoreDblClick(e) {
 }
 
 function onScoreMove(e) {
+  if (barDrag) { moveBarDrag(e); return; }
+  if (S.layout && e.pointerType !== 'touch') $('#scoreWrap').style.cursor = barAt(e) ? 'col-resize' : '';
   if (!S.layout || S.mode !== 'input' || e.pointerType === 'touch') return;
   const pt = scorePoint(e);
   const hit = hitTest(S.layout, pt.x, pt.y);
   if (!hit) return drawShadow(S.layout, null);
   drawShadow(S.layout, hit, pitchFromY(hit.box.clef, hit.box.top, pt.y, hit.box.fifths), false, S.voice);
+}
+
+// ---------- largura do compasso: segurar a barra do fim do compasso e arrastar ----------
+let barDrag = null, suppressClick = false;
+function barAt(e) {
+  if (!S.layout || pinch.active) return null;
+  const pt = scorePoint(e);
+  const tol = 16 / S.layout.zoom; // ~16 px na tela, bom para o dedo
+  let best = null;
+  for (const b of S.layout.boxes) {
+    if (b.mm || pt.y < b.top - 14 || pt.y > b.bot + 14) continue;
+    const d = Math.abs(pt.x - b.x1);
+    if (d < tol && (!best || d < best.d)) best = { d, b };
+  }
+  return best && best.b;
+}
+function stretchOf(m) { return (curStyle().stretch || {})[m] || 1; }
+/** Muda a largura dos compassos (no estilo da vista atual: grade ou partes). */
+function setStretch(ms, fn) {
+  edit(() => {
+    const st = { ...curStyle() };
+    const sx = { ...(st.stretch || {}) };
+    for (const m of ms) {
+      const f = Math.max(0.3, Math.min(4, Math.round(fn(sx[m] || 1) * 100) / 100));
+      if (Math.abs(f - 1) < 0.03) delete sx[m]; else sx[m] = f;
+    }
+    st.stretch = sx;
+    S.score[styleKey()] = st;
+  });
+}
+const rangeMeasures = (m) => (S.range && m >= S.range.m0 && m <= S.range.m1 ? Array.from({ length: S.range.m1 - S.range.m0 + 1 }, (_, i) => S.range.m0 + i) : [m]);
+function startBarDrag(e) {
+  const b = barAt(e);
+  if (!b) return false;
+  const col = S.layout.cols[b.m];
+  barDrag = { m: b.m, cx: e.clientX, w: b.x1 - b.x0, x1: b.x1, y0: col ? col.y0 : b.top - 20, y1: col ? col.y1 : b.bot + 20, f0: stretchOf(b.m), moved: false, id: e.pointerId };
+  return true;
+}
+function moveBarDrag(e) {
+  if (!barDrag) return;
+  const dx = (e.clientX - barDrag.cx) / S.layout.zoom;
+  if (Math.abs(dx) > 4) barDrag.moved = true;
+  if (!barDrag.moved) return;
+  const nw = Math.max(barDrag.w * 0.3, barDrag.w + dx);
+  barDrag.f = barDrag.f0 * nw / barDrag.w;
+  const ov = S.layout.overlay;
+  let g = ov.querySelector('.bar-guide');
+  if (!g) {
+    g = document.createElementNS('http://www.w3.org/2000/svg', 'g'); g.setAttribute('class', 'bar-guide'); ov.appendChild(g);
+    g.innerHTML = '<rect fill="rgba(26,115,232,.12)"></rect><line stroke="#1a73e8" stroke-width="3"></line><text fill="#1a73e8" font-family="Arial" font-size="15" font-weight="bold" text-anchor="middle"></text>';
+  }
+  const x = barDrag.x1 - barDrag.w + nw;
+  const [r, l, t] = g.children;
+  r.setAttribute('x', barDrag.x1 - barDrag.w); r.setAttribute('y', barDrag.y0); r.setAttribute('width', nw); r.setAttribute('height', barDrag.y1 - barDrag.y0);
+  l.setAttribute('x1', x); l.setAttribute('x2', x); l.setAttribute('y1', barDrag.y0 - 10); l.setAttribute('y2', barDrag.y1 + 10);
+  t.setAttribute('x', x); t.setAttribute('y', barDrag.y0 - 16); t.textContent = Math.round(barDrag.f * 100) + '%';
+}
+function endBarDrag(e) {
+  if (!barDrag) return;
+  const d = barDrag; barDrag = null;
+  const g = S.layout && S.layout.overlay.querySelector('.bar-guide');
+  if (g) g.remove();
+  // toque rápido perto da barra (sem arrastar): no dedo o navegador não gera o "click", então tratamos aqui
+  if (!d.moved) { if (e && e.pointerType === 'touch') onScoreClick(e); return; }
+  suppressClick = true; setTimeout(() => { suppressClick = false; }, 350);
+  const ms = rangeMeasures(d.m);
+  const k = d.f / d.f0;
+  setStretch(ms, (f) => f * k);
+  toast(`Largura do compasso: ${Math.round(d.f * 100)}% · cabem ${d.f < d.f0 ? 'mais' : 'menos'} compassos na linha`);
 }
 
 // zoom por pinça
@@ -1876,6 +1951,11 @@ function onKey(e) {
   const digit = /^Digit[0-9]$/.test(e.code) ? +e.code.slice(5) : /^[0-9]$/.test(k) ? +k : null;
 
   if (ctrl && e.altKey && digit >= 1 && digit <= 4) { setVoice(digit - 1); return done(); }
+  if ((k === '{' || k === '}') && (S.range || S.sel)) {
+    const m0 = S.range ? S.range.m0 : S.sel.m;
+    setStretch(rangeMeasures(m0), (f) => f * (k === '}' ? 1.1 : 1 / 1.1));
+    return done();
+  }
   if (ctrl) {
     const lk = k.toLowerCase();
     if (digit >= 2 && digit <= 6 && !e.shiftKey) { tuplet(digit); return done(); }
@@ -2020,6 +2100,15 @@ function bind() {
   }, { passive: true });
   $('#followBtn').addEventListener('click', () => setFollow(true));
   wrap.addEventListener('pointermove', onScoreMove);
+  wrap.addEventListener('pointerdown', (e) => {
+    if (e.button > 0 || !startBarDrag(e)) return;
+    e.preventDefault();
+    try { wrap.setPointerCapture(e.pointerId); } catch (err) { /* noop */ }
+  });
+  wrap.addEventListener('pointerup', endBarDrag);
+  wrap.addEventListener('pointercancel', () => { barDrag = null; const g = S.layout && S.layout.overlay.querySelector('.bar-guide'); if (g) g.remove(); });
+  // no dedo: segurando a barra do compasso, a tela não rola
+  wrap.addEventListener('touchstart', (e) => { if (e.touches.length === 1 && barAt(e.touches[0])) e.preventDefault(); }, { passive: false });
   wrap.addEventListener('pointerleave', () => S.layout && drawShadow(S.layout, null));
   wrap.addEventListener('touchstart', (e) => {
     if (e.touches.length === 2) { pinch.active = true; pinch.d0 = touchDist(e.touches); pinch.z0 = S.zoom; }
@@ -2091,9 +2180,15 @@ function bind() {
   $('#verseUp').addEventListener('click', () => { applyText($('#textInput').value.trim()); setVerse(textVerse - 1); $('#textInput').focus(); });
   $('#verseDown').addEventListener('click', () => { applyText($('#textInput').value.trim()); setVerse(textVerse + 1); $('#textInput').focus(); });
   $('#dlgStyle').addEventListener('close', () => { if ($('#dlgStyle').returnValue === 'ok') applyStyle(); });
+  $('#styleWidths').addEventListener('click', () => {
+    $('#dlgStyle').close('cancel');
+    edit(() => { const st = { ...curStyle() }; delete st.stretch; S.score[styleKey()] = st; });
+    toast('Larguras dos compassos restauradas');
+  });
   $('#styleReset').addEventListener('click', () => {
     const f = $('#dlgStyle form');
     f.scale.value = 100; f.staffGap.value = 100; f.sysGap.value = 20; f.noteSpacing.value = 100; f.perLine.value = 0; f.hideEmpty.checked = false; f.showTempo.checked = true;
+    f.mmRest.checked = S.view != null;
   });
   $('#dlgTranspose').addEventListener('close', () => { if ($('#dlgTranspose').returnValue === 'ok') applyTransposeDialog(); });
   const fm = $('#dlgMixer form');
