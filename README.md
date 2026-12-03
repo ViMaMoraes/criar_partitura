@@ -54,7 +54,7 @@ Com um teclado Bluetooth (como o Book Cover Keyboard) todos os atalhos do MuseSc
 
 ## Impressão e visualização de página
 
-- **📄 Visualização de página:** mostra a grade ou a parte exatamente como vai sair na folha A4, com uma barra para ajustar o **tamanho da pauta**, os **compassos por linha** e o **espaço entre linhas** (e quantas páginas ficou).
+- **📄 Visualização de página:** mostra a grade ou a parte exatamente como vai sair na folha A4; o botão **⚙** ao lado abre os ajustes: o **tamanho da pauta**, os **compassos por linha** e o **espaço entre linhas** (e quantas páginas ficou).
 - **Largura do compasso:** segure a barra do fim do compasso e arraste para os lados (com o dedo ou o mouse). Mais estreito = mais compassos na linha. Com vários compassos selecionados, vale para todos. Atalhos `{` e `}` (como no MuseScore); para voltar ao normal: Estilo → Restaurar larguras dos compassos.
 - **Pausas de vários compassos:** nas partes, compassos seguidos só com pausa viram um bloco com o número (ex.: 12). Dá para ligar/desligar em Estilo (também na grade).
 - A grade e as partes têm **estilos separados** (como no MuseScore): ajuste a parte sem mexer na grade.

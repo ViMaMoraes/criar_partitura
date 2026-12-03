@@ -1347,12 +1347,10 @@ function applyInstruments(list) {
 
 // Barra de layout (visualização de página): tamanho da pauta, compassos por linha e espaço entre linhas
 function updateLayoutBar() {
-  const bar = $('#layoutBar');
-  if (!bar) return;
-  bar.hidden = !S.pageView;
-  $('#scoreWrap').style.paddingBottom = S.pageView ? '130px' : '';
-  document.body.classList.toggle('pv', !!S.pageView);
-  if (!S.pageView) return;
+  const wrapEl = $('#pageMenuWrap');
+  if (!wrapEl) return;
+  wrapEl.hidden = !S.pageView; // o botão ⚙ só aparece na visualização de página
+  if (!S.pageView) { $('#menu-page').hidden = true; return; }
   const st = curStyle();
   $('#lbWhat').textContent = S.view != null ? 'Partes' : 'Grade';
   $('#lbScale').textContent = Math.round((st.scale || 1) * 100) + '%';
@@ -1600,7 +1598,7 @@ const CMD = {
   transposeUp: () => transpose(1), transposeDown: () => transpose(-1), transposeDlg: openTranspose,
   rangeMode: () => { S.rangeMode = !S.rangeMode; updateUI(); toast(S.rangeMode ? 'Faixa: toque na primeira nota e depois na última' : 'Faixa desligada'); },
 };
-function runCmd(name, e) { closeMenus(); if (CMD[name]) CMD[name](name === 'styleQuick' ? e : undefined); }
+function runCmd(name, e) { if (name !== 'styleQuick') closeMenus(); if (CMD[name]) CMD[name](name === 'styleQuick' ? e : undefined); }
 
 function setZoom(z) {
   S.zoom = Math.max(0.4, Math.min(3, z));
