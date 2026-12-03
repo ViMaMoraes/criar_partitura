@@ -86,8 +86,16 @@ const tokenValid = () => {
 export const REDIRECT_URI = location.origin + location.pathname.replace(/[^/]*$/, '');
 const standalone = () => window.matchMedia?.('(display-mode: standalone)').matches || (navigator as unknown as { standalone?: boolean }).standalone === true;
 const mobile = () => /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
-export const usesRedirect = () => store.get<boolean>('mvcp-drive-redirect', false) || standalone() || mobile();
-export function setUseRedirect(v: boolean): void { store.set('mvcp-drive-redirect', v); }
+// modo do login: 'redirect' (vai à página do Google e volta), 'popup' (janelinha) ou automático
+export const usesRedirect = () => {
+  const m = store.get<string | boolean>('mvcp-drive-redirect', '');
+  if (m === 'popup') return false;
+  if (m === 'redirect' || m === true) return true;
+  return standalone() || mobile();
+};
+export function setUseRedirect(v: boolean): void { store.set('mvcp-drive-redirect', v ? 'redirect' : 'popup'); }
+/** ID do cliente encurtado, para conferir com o Google Cloud. */
+export const clientIdHint = () => { const id = getClientId(); return id ? id.split('.apps.')[0] : '(nenhum)'; };
 
 function connectByRedirect(): void {
   const st = Math.random().toString(36).slice(2) + Date.now().toString(36);

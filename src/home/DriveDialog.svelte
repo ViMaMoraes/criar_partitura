@@ -84,6 +84,10 @@
           <p>No Google Cloud → <b>Google Auth Platform → Clientes</b> → seu cliente, em <b>URIs de redirecionamento autorizados</b>, precisa ter exatamente este endereço (copie e cole):</p>
           <div class="origin"><code>{Drive.REDIRECT_URI}</code><button class="btn" onclick={copyRedirect}>{copiedR ? 'Copiado!' : 'Copiar'}</button></div>
           <p class="hint">E em <b>Origens JavaScript autorizadas</b>: <code>{origin}</code>. Depois de salvar, o Google pode levar de 5 minutos a algumas horas para aceitar.</p>
+          <p class="hint">Confira se é o <b>mesmo cliente</b>: o ID que este aparelho usa começa com <code>{Drive.clientIdHint()}</code> (compare com o "ID do cliente" no Google Cloud).
+            {#if !Drive.SITE_CLIENT_ID}<button class="btn link" onclick={() => (editing = true)}>Trocar ID</button>{/if}</p>
+          <p class="hint">Se ainda não der, tente sem redirecionar (abra o site no Chrome, fora do app instalado):
+            <button class="btn link" onclick={() => { Drive.setUseRedirect(false); connectNow(); }}>Entrar com a janela do Google</button></p>
         </details>
         <p class="hint">O app só acessa os arquivos que ele mesmo cria. <a href="privacidade.html" target="_blank" rel="noopener">Política de privacidade</a></p>
         <div class="row">
