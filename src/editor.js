@@ -1056,23 +1056,38 @@ function nextTextTarget() {
 }
 
 // ---------- reprodução ----------
+// Durante a reprodução a partitura fica livre: dá para rolar, tocar em notas e editar.
+// Se você rolar com o dedo, a tela para de seguir a música (botão "Seguir" volta a acompanhar).
+let follow = true, autoScrollAt = 0, playM = 0;
+function setFollow(v) {
+  follow = v;
+  $('#followBtn').hidden = v || !player.playing;
+}
 function togglePlay() {
   if (player.playing) { stopPlay(); return; }
-  ensureAudio();
   let from = 0;
   if (S.range) from = S.range.m0;
   else if (S.mode === 'input') from = S.cur.m;
   else if (S.sel) from = S.sel.m;
+  startPlay(from);
+}
+function startPlay(from) {
+  ensureAudio();
   const btn = $('[data-cmd="play"]');
+  playM = from;
+  setFollow(true);
   player.start(S.score, from, (m, tick) => {
+    playM = m;
+    if (!S.layout) return;
     const ph = drawPlayhead(S.layout, m, tick);
-    if (ph) {
+    if (ph && follow) {
       const wrap = $('#scoreWrap');
       const svgTop = S.layout.svg.getBoundingClientRect().top - wrap.getBoundingClientRect().top;
       const y = svgTop + ph.y * S.layout.zoom;
-      if (y < 0 || y > wrap.clientHeight - 120) wrap.scrollTop += y - 60;
+      if (y < 0 || y > wrap.clientHeight - 120) { autoScrollAt = performance.now(); wrap.scrollTop += y - 60; }
     }
   }, stopPlay, {
+    only: S.view,
     metronome: store.get('mvcp-metro', false),
     countIn: store.get('mvcp-countin', false),
     onLoading: (msg) => toast(msg, 4000),
@@ -1080,8 +1095,15 @@ function togglePlay() {
   btn.classList.add('on');
   btn.textContent = '❚❚';
 }
+/** Toca de novo a partir de outro compasso (tocou numa nota, trocou a parte…) sem parar a música. */
+function replayFrom(m) {
+  if (!player.playing) return;
+  player.stop();
+  startPlay(m);
+}
 function stopPlay() {
   player.stop();
+  if ($('#followBtn')) $('#followBtn').hidden = true;
   $('[data-cmd="play"]').classList.remove('on');
   $('[data-cmd="play"]').textContent = '▶';
   const ph = S.layout && S.layout.overlay.querySelector('.playhead');
@@ -1748,6 +1770,7 @@ function onScoreClick(e) {
     return;
   }
   const g = hit.box.g, m = hit.box.m, t = hit.ev.t;
+  if (player.playing && S.mode === 'normal' && !e.shiftKey) setTimeout(() => replayFrom(m), 0);
   if (S.mode === 'input') {
     const v = S.voice;
     S.cur = { g, v, m, t };
@@ -1925,7 +1948,8 @@ function bind() {
     }
     e.target.blur();
     scheduleRender();
-  });
+    if (player.playing) replayFrom(playM); // grade = todos; uma parte = só aquele instrumento
+  });;
   $('#printAll').addEventListener('click', () => $$('#printList input').forEach((i) => { i.checked = true; }));
   $('#printNone').addEventListener('click', () => $$('#printList input').forEach((i) => { i.checked = false; }));
   $('#dlgPrint').addEventListener('close', () => {
@@ -1953,6 +1977,11 @@ function bind() {
   const wrap = $('#scoreWrap');
   wrap.addEventListener('click', onScoreClick);
   wrap.addEventListener('dblclick', onScoreDblClick);
+  // rolou a partitura com o dedo/mouse enquanto toca: para de seguir a música
+  wrap.addEventListener('scroll', () => {
+    if (player.playing && follow && performance.now() - autoScrollAt > 250) setFollow(false);
+  }, { passive: true });
+  $('#followBtn').addEventListener('click', () => setFollow(true));
   wrap.addEventListener('pointermove', onScoreMove);
   wrap.addEventListener('pointerleave', () => S.layout && drawShadow(S.layout, null));
   wrap.addEventListener('touchstart', (e) => {

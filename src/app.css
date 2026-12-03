@@ -268,3 +268,7 @@ dd { margin: 0; color: var(--muted); }
 #updBanner span { font-weight: 600; }
 #updBanner button { min-height: 40px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel-2); color: var(--text); cursor: pointer; font: inherit; }
 #updBanner .go { background: var(--accent); color: #fff; border-color: transparent; font-weight: 600; }
+
+/* Botão para voltar a acompanhar a música */
+.follow-btn { position: fixed; right: 16px; bottom: 76px; z-index: 90; min-height: 44px; padding: 0 16px; border-radius: 22px; border: 0;
+  background: var(--accent); color: #fff; font: inherit; font-weight: 600; box-shadow: var(--shadow); cursor: pointer; animation: dlg-in .16s ease-out; }

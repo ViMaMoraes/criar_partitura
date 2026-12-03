@@ -4,7 +4,7 @@ import {
   staffList, voicesIn, eventsWithTicks, eventCovering, mprops, setMprop, keyAt, track,
 } from './model';
 import { fromMSCX, fromMIDI } from './import-extra.js';
-import { INSTRUMENTS, instById, DRUMS, drumAt } from './instruments';
+import { INSTRUMENTS, instById, DRUMS, drumAt, matchInstrument } from './instruments';
 import { chordFrets } from './render.js';
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -338,7 +338,7 @@ export async function fromMusicXML(text) {
   const mlen = measureLen(score);
   const partInfo = {};
   doc.querySelectorAll('part-list score-part').forEach((sp) => {
-    partInfo[sp.getAttribute('id')] = { name: q(sp, 'part-name') || 'Instrumento', abbr: q(sp, 'part-abbreviation'), program: +q(sp, 'midi-program') || 1 };
+    partInfo[sp.getAttribute('id')] = { name: q(sp, 'part-name') || q(sp, 'instrument-name') || 'Instrumento', abbr: q(sp, 'part-abbreviation'), program: +q(sp, 'midi-program') || 0, sound: q(sp, 'instrument-sound') || '', iname: q(sp, 'instrument-name') || '' };
   });
   const partEls = [...doc.querySelectorAll('score-partwise > part')];
   const nMall = Math.max(1, ...partEls.map((p) => p.querySelectorAll(':scope > measure').length));
@@ -578,11 +578,11 @@ export async function fromMusicXML(text) {
       }
     });
     if (pIndex === 0) firstPartTranspose = transpose;
-    const lname = info.name.toLowerCase();
-    let inst = INSTRUMENTS.find((i) => i.name.toLowerCase() === lname) || INSTRUMENTS.find((i) => lname.startsWith(i.name.toLowerCase().split(' ')[0])) || null;
+    let inst = matchInstrument(info.name, info.sound || '', info.program || 0) || (info.iname ? matchInstrument(info.iname) : null);
     if (hasUnpitched && clefs[1] === 'percussion') inst = instById('drumset');
+    else if (inst && inst.id === 'drumset' && !hasUnpitched) inst = null; // "percussão" com notas de altura definida
     const part = makePart(score, inst ? inst.id : 'piano', info.name, info.abbr || (inst ? inst.abbr : info.name.slice(0, 4) + '.'));
-    part.program = info.program || part.program;
+    part.program = info.program || (inst ? inst.program : 1); // o som do arquivo vale mais; senão o do instrumento reconhecido
     part.sound = inst ? inst.sound : SOUND_BY_PROGRAM(part.program);
     part.transpose = transpose;
     part.staves = [];

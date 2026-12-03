@@ -1,5 +1,5 @@
 // Modelo de dados da partitura e operações de edição (estilo MuseScore: sobrescrever a partir do cursor).
-import { instById } from './instruments';
+import { instById, matchInstrument } from './instruments';
 import type {
   Pitch, Step, Clef, NoteEvent, Measure, Staff, Track, Part, Score, MeasureProps, NewScoreOptions, Pos,
 } from './types';
@@ -606,5 +606,11 @@ export const tonicLetter = (fifths: number) => STEPS.indexOf('FCGDAEB'[(((fifths
 export function upgrade(score: Score): Score {
   score.mp = score.mp || [];
   score.spanners = score.spanners || [];
+  // partituras importadas antes, que ficaram todas com som de piano: acha o som pelo nome do instrumento
+  for (const p of score.parts) {
+    if (p.inst !== 'piano' || p.program !== 1) continue;
+    const m = matchInstrument(p.name);
+    if (m && m.id !== 'piano' && m.id !== 'drumset') { p.program = m.program; p.sound = m.sound; }
+  }
   return score;
 }

@@ -459,7 +459,8 @@ export class Player {
     if (k0 < 0) k0 = 0;
     const startTick = tl.starts[k0] || 0;
     const startSec = clock.sec(startTick);
-    const notes = tl.notes.filter((n) => n.t >= startTick);
+    // vendo uma parte só: toca só aquele instrumento
+    const notes = tl.notes.filter((n) => n.t >= startTick && (opts.only == null || n.part === opts.only));
     const token = (this.token = {});
     this.playing = true;
     if (realistic) {

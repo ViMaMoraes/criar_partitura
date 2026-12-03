@@ -97,3 +97,75 @@ export const DRUMS: DrumPiece[] = [
 export const drumAt = (step: string, oct: number) => DRUMS.find((d) => d.key === step + oct) || null;
 export const drumByGm = (gm: number) => DRUMS.find((d) => d.gm === gm) || null;
 export const isDrums = (instId: string) => instId === 'drumset';
+
+// ---------- reconhecer instrumentos de arquivos importados (nomes em português, inglês, italiano…) ----------
+const ALIASES: [string, string][] = ([
+  ['piccolo', 'piccolo flautim ottavino'],
+  ['recorder', 'recorder|flauta doce|blockflote|alto recorder|soprano recorder'],
+  ['flute', 'flute|flauta|flauto|flutes|alto flute|flauta transversal'],
+  ['oboe', 'oboe|oboi|english horn|cor anglais|corne ingles|corne inglese'],
+  ['clarinet', 'clarinet|clarinete|clarinetto|clarinette|bass clarinet|clarone|clarinete baixo|clarinets'],
+  ['bassoon', 'bassoon|fagote|fagotto|basson|contrabassoon|contrafagote|contrabasson'],
+  ['altosax', 'alto sax|alto saxophone|saxofone alto|sax alto|soprano sax|soprano saxophone|saxofone soprano|saxophone|saxofone|sax'],
+  ['tenorsax', 'tenor sax|tenor saxophone|saxofone tenor|sax tenor|baritone sax|baritone saxophone|saxofone baritono|sax baritono'],
+  ['horn', 'horn|french horn|horn in f|trompa|corno|cor|horns|trompas'],
+  ['trumpet', 'trumpet|trompete|tromba|trompette|cornet|cornetim|flugelhorn|trumpets|piccolo trumpet'],
+  ['trombone', 'trombone|bass trombone|trombone baixo|trombones|tenor trombone'],
+  ['tuba', 'tuba|euphonium|bombardino|sousaphone|tuba baixo'],
+  ['timpani', 'timpani|timpano|timpanos|tympani|pauken|kettledrums'],
+  ['xylophone', 'xylophone|xilofone|marimba|xylo'],
+  ['glock', 'glockenspiel|glock|campanelli|bells|orchestra bells|celesta|celeste'],
+  ['vibraphone', 'vibraphone|vibrafone|vibes|vibrafono'],
+  ['drumset', 'drum set|drumset|drum kit|drums|bateria|kit|percussion|percussao|snare drum|caixa clara|bass drum'],
+  ['epiano', 'electric piano|piano eletrico|rhodes|e piano|epiano'],
+  ['organ', 'organ|orgao|organo|hammond|church organ|pipe organ|harmonium'],
+  ['harp', 'harp|harpa|arpa|harpe'],
+  ['piano', 'piano|pianoforte|grand piano|acoustic piano|keyboard|teclado|keys|harpsichord|cravo|clavicembalo'],
+  ['soprano', 'soprano|sopranos|s|soprani|treble voice'],
+  ['alto', 'alto|alto voice|contralto|mezzo soprano|mezzo|altos|a'],
+  ['tenor', 'tenor|tenors|t|tenore'],
+  ['bass-voice', 'bass voice|baritone|baritono|basso|bass singer|b'],
+  ['voice', 'voice|voz|vocals|vocal|singer|cantor|cantora|melody|melodia|lead vocal|choir|coro|coral|canto'],
+  ['eguitar', 'electric guitar|guitarra|guitarra eletrica|e guitar|lead guitar|rhythm guitar|distortion guitar|overdriven guitar'],
+  ['guitar', 'guitar|violao|acoustic guitar|classical guitar|nylon guitar|steel guitar|chitarra|guitare|guitarra classica|violao de nylon'],
+  ['ebass', 'electric bass|bass guitar|baixo eletrico|e bass|fretless bass|baixo|bass'],
+  ['cavaquinho', 'cavaquinho|cavaco'],
+  ['ukulele', 'ukulele|uke'],
+  ['contrabass', 'contrabass|double bass|string bass|contrabaixo|contrabbasso|upright bass|basses|kontrabass'],
+  ['cello', 'cello|violoncello|violoncelo|vc|vlc|celli|cellos|violoncelle'],
+  ['viola', 'viola|violas|vla|alto (strings)|bratsche'],
+  ['violin', 'violin|violino|violon|violine|vln|vl|vn|violins|violinos|fiddle|first violin|second violin'],
+] as [string, string][]).flatMap(([id, list]) => (list.includes('|') ? list.split('|') : list.split(' ')).map((a) => [a, id] as [string, string]));
+ALIASES.sort((a, b) => b[0].length - a[0].length); // os nomes mais longos primeiro ("bass clarinet" antes de "bass")
+
+const norm = (s: string) => (s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+  .replace(/\b(in|em|en|in) ([a-g]|si|mi|fa|sol|la|re|do)( ?(b|♭|#|♯|flat|bemol))?\b/g, ' ')
+  .replace(/[♭♯#.,;:()\[\]{}/\\_-]+/g, ' ')
+  .replace(/\b(\d+|[ivx]+|solo|tutti|div)\b/g, ' ')
+  .replace(/\s+/g, ' ').trim();
+
+/** Acha o instrumento do catálogo pelo nome (e/ou som do MusicXML, ex.: "strings.violin"). */
+export function matchInstrument(name: string, sound = '', program = 0): Instrument | null {
+  for (const raw of [name, sound.replace(/\./g, ' ')]) {
+    const n = norm(raw);
+    if (!n) continue;
+    let hit = INSTRUMENTS.find((i) => norm(i.name) === n) || null;
+    if (!hit) for (const [a, id] of ALIASES) {
+      if (a.length <= 2 ? n === a : (' ' + n + ' ').includes(' ' + a + ' ')) { hit = instById(id); break; }
+    }
+    if (hit) {
+      // "Baixo" pode ser voz ou baixo elétrico: o som do arquivo decide
+      if ((hit.id === 'bass-voice' || hit.id === 'ebass') && program) return program >= 33 && program <= 40 ? instById('ebass') : program >= 53 && program <= 55 ? instById('bass-voice') : hit;
+      return hit;
+    }
+  }
+  return byProgram(program);
+}
+function byProgram(program: number): Instrument | null {
+  if (program > 0) {
+    // sem nome reconhecido: usa o som General MIDI do arquivo
+    const same = INSTRUMENTS.find((i) => i.program === program);
+    if (same) return same;
+  }
+  return null;
+}
