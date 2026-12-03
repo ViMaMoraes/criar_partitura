@@ -79,6 +79,12 @@
         {#if busy && !Drive.usesRedirect()}
           <p class="hint">A janela do Google não abriu ou ficou travada? <button class="btn link" onclick={tryRedirect}>Entrar pela página do Google</button></p>
         {/if}
+        <details class="trouble">
+          <summary>Erro "redirect_uri_mismatch" ou não conecta no tablet/celular?</summary>
+          <p>No Google Cloud → <b>Google Auth Platform → Clientes</b> → seu cliente, em <b>URIs de redirecionamento autorizados</b>, precisa ter exatamente este endereço (copie e cole):</p>
+          <div class="origin"><code>{Drive.REDIRECT_URI}</code><button class="btn" onclick={copyRedirect}>{copiedR ? 'Copiado!' : 'Copiar'}</button></div>
+          <p class="hint">E em <b>Origens JavaScript autorizadas</b>: <code>{origin}</code>. Depois de salvar, o Google pode levar de 5 minutos a algumas horas para aceitar.</p>
+        </details>
         <p class="hint">O app só acessa os arquivos que ele mesmo cria. <a href="privacidade.html" target="_blank" rel="noopener">Política de privacidade</a></p>
         <div class="row">
           {#if Drive.isEnabled() && status.state !== 'needs-auth'}
@@ -135,6 +141,9 @@
   .btn.primary { background: var(--accent); color: #fff; border-color: transparent; font-weight: 600; }
   .btn.link { border: 0; background: none; color: var(--accent); }
   .btn:disabled { opacity: 0.5; }
+  .trouble { margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: var(--panel-2); }
+  .trouble summary { cursor: pointer; font-weight: 600; }
+  .trouble code { overflow-wrap: anywhere; }
   .steps { padding-left: 20px; display: flex; flex-direction: column; gap: 10px; line-height: 1.45; }
   .origin { display: flex; gap: 8px; align-items: center; margin-top: 6px; flex-wrap: wrap; }
   code { background: var(--panel-2); border: 1px solid var(--line); padding: 8px 10px; border-radius: 8px; font-size: 14px; word-break: break-all; }
