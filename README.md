@@ -59,7 +59,9 @@ Com um teclado Bluetooth (como o Book Cover Keyboard) todos os atalhos do MuseSc
 
 ## Ligaduras e linhas
 
-- Selecione as notas (toque na primeira, ligue **Faixa** e toque na última, ou Shift + toque) e toque em **⌒** (ou tecla S): a ligadura vale exatamente para essas notas.
+- **Escrevendo (modo Notas), como no MuseScore:** escreva a primeira nota, toque no botão de **ligadura de expressão** (o arco sobre duas notas, ao lado do ⌒) ou aperte **S**; as próximas notas entram na ligadura; toque de novo (ou S) para terminar.
+- O **⌒** é a ligadura de **prolongamento** (+), que une duas notas iguais.
+- Com notas já escritas: selecione as notas (toque na primeira, ligue **Faixa** e toque na última, ou Shift + toque) e toque no botão de ligadura (ou S): ela vale exatamente para essas notas.
 - Logo depois de criar, **toque numa nota** para mudar onde a ligadura termina (ou começa). Shift + → / ← também estende.
 - Para mudar o tamanho de uma ligadura que já existe: selecione o novo trecho de notas e toque em ⌒ de novo — ela é ajustada (não cria outra).
 - Vale igual para crescendo, diminuendo, 8va, pedal e glissando.

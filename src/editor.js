@@ -166,7 +166,7 @@ function ensureVisible(g, m) {
 // ---------- modo ----------
 function setMode(mode) {
   S.mode = mode;
-  if (mode !== 'input') S.restMode = false;
+  if (mode !== 'input') { S.restMode = false; S.openSpanner = null; }
   document.body.classList.toggle('input', mode === 'input');
   if (mode === 'input') {
     if (S.sel) { S.cur = { g: S.sel.g, v: S.sel.v || 0, m: S.sel.m, t: S.sel.t }; S.voice = S.sel.v || 0; }
@@ -244,6 +244,7 @@ function enterNote(pitch, addToChord = false) {
       e.rest = false; e.notes = [{ ...pitch }];
       S.last = { ...S.cur, n: 0 };
       S.cur = advanceInTrack(S.cur);
+      extendOpenSpanner();
     });
   } else {
     edit(() => {
@@ -252,6 +253,7 @@ function enterNote(pitch, addToChord = false) {
       const pos = M.writeAt(S.score, trk(g, v, true), start.m, start.t, ev);
       S.last = { g, v, m: start.m, t: start.t, n: 0 };
       S.cur = normalizeCursor(pos);
+      extendOpenSpanner();
     });
   }
   playPitch(pitch, g);
@@ -422,6 +424,7 @@ function tie() {
       const pos = M.writeAt(S.score, trk(S.cur.g, S.cur.v, true), start.m, start.t, { rest: false, dur: S.dur, dots: S.dots, notes });
       S.last = { ...start, n: null };
       S.cur = normalizeCursor(pos);
+      extendOpenSpanner();
     });
   } else {
     const ev = getEv(S.sel);
@@ -545,9 +548,35 @@ function nextPos(pos, notesOnly) {
   }
   return null;
 }
+// Modo Notas (como no MuseScore): a ligadura começa na nota atual e vai até as próximas notas escritas;
+// tocar de novo em ⌒ (ou S) termina.
+function extendOpenSpanner() {
+  if (!S.openSpanner || !S.last) return;
+  const sp = (S.score.spanners || []).find((x) => x.id === S.openSpanner);
+  if (!sp) { S.openSpanner = null; return; }
+  if (sp.g !== S.last.g || (sp.v || 0) !== (S.last.v || 0)) return;
+  if (S.last.m * 1e5 + S.last.t > sp.a.m * 1e5 + sp.a.t) sp.b = { m: S.last.m, t: S.last.t };
+}
 function addSpanner(type) {
   const made = [];
   const adjusted = [];
+  if (S.mode === 'input' && !S.range) {
+    if (S.openSpanner) {
+      const open = (S.score.spanners || []).find((x) => x.id === S.openSpanner);
+      S.openSpanner = null;
+      if (open && open.a.m === open.b.m && open.a.t === open.b.t) edit(() => { S.score.spanners = S.score.spanners.filter((x) => x.id !== open.id); });
+      toast(open && open.type === 'slur' ? 'Ligadura terminada' : 'Linha terminada');
+      if (!open || open.type === type) { scheduleRender(); return; }
+    }
+    const t = S.last;
+    if (!t || !getEv(t) || getEv(t).rest) return toast('Escreva a primeira nota da ligadura e toque em ⌒ (ou S)');
+    const sp = { id: M.uid(), type, g: t.g, v: t.v || 0, a: { m: t.m, t: t.t }, b: { m: t.m, t: t.t } };
+    edit(() => { S.score.spanners = S.score.spanners || []; S.score.spanners.push(sp); });
+    S.openSpanner = sp.id;
+    toast((type === 'slur' ? 'Ligadura começou' : 'Linha começou') + ': as próximas notas entram nela. Toque de novo para terminar.', 3500);
+    scheduleRender();
+    return;
+  }
   if (S.range && S.mode === 'normal') {
     const r = S.range;
     for (let g = r.g0; g <= r.g1; g++) {
@@ -1740,6 +1769,7 @@ function updateUI() {
   $('[data-cmd="toggleInput"]').classList.toggle('on', S.mode === 'input');
   $('[data-cmd="chordMode"]').classList.toggle('on', S.chord);
   $('#restBtn').classList.toggle('on', !!S.restMode);
+  $('#slurBtn').classList.toggle('on', !!S.openSpanner);
   $('[data-cmd="rangeMode"]').classList.toggle('on', !!S.rangeMode);
   $('[data-cmd="togglePalettes"]').classList.toggle('on', !$('#palettePanel').hidden);
   $$('[data-acc]').forEach((b) => b.classList.toggle('on', S.alter != null && +b.dataset.acc === S.alter));
