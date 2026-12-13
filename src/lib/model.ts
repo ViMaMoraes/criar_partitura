@@ -547,6 +547,36 @@ export function setPickup(score: Score, ticks: number): void {
   rebar(score, old, 0);
 }
 
+/**
+ * Anacruse como no MuseScore: cria um compasso curto ANTES do compasso `at`, sem mexer no resto da partitura.
+ * Se o compasso `at` já é curto (anacruse), só muda o tamanho dele (ticks = 0 apaga esse compasso).
+ */
+export function insertPickup(score: Score, ticks: number, at = 0): void {
+  const p = score.mp && score.mp[at];
+  if (p && p.len) {
+    if (!ticks) { deleteMeasures(score, at, at); return; }
+    setMprop(score, at, 'len', ticks);
+    for (const part of score.parts) for (const staff of part.staves) {
+      for (const tr of allTracks(staff)) {
+        const extra = tr !== staff.measures;
+        if (extra && !(tr[at] || []).length) continue;
+        tr[at] = fitMeasure(score, tr[at] || [], extra, at);
+      }
+    }
+    return;
+  }
+  if (!ticks) return;
+  appendMeasures(score, 1, at);
+  setMprop(score, at, 'len', ticks);
+  for (const part of score.parts) for (const staff of part.staves) {
+    for (const tr of allTracks(staff)) tr[at] = tr === staff.measures ? [measureRestAt(score, at)] : [];
+  }
+  // andamento e texto de andamento do início ficam no começo da música (na anacruse)
+  if (at === 0 && score.mp[1]) {
+    for (const k of ['bpm', 'tempoText'] as const) if (score.mp[1][k] != null) { setMprop(score, 0, k, score.mp[1][k] as never); setMprop(score, 1, k, undefined); }
+  }
+}
+
 // Garante que cada compasso some exatamente o tamanho certo (usado na importação).
 export function fitMeasure(score: Pick<Score, 'timeNum' | 'timeDen'> & Partial<Score>, events: NoteEvent[], extra = false, m = 0): Measure {
   const mlen = measureLenAt(score, m);

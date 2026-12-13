@@ -54,7 +54,7 @@ Com um teclado Bluetooth (como o Book Cover Keyboard) todos os atalhos do MuseSc
 
 ## Anacruse e numeração
 
-- **Anacruse:** escolha no assistente de nova partitura (colcheia, 1, 2 ou 3 tempos…) ou depois na paleta Fórmulas de compasso (Anac.).
+- **Anacruse:** escolha no assistente de nova partitura (colcheia, 1, 2 ou 3 tempos…) ou depois: selecione o compasso e toque em **Anac.** (paleta Fórmulas de compasso). Ela cria um compasso curto **antes** do selecionado, sem mexer no resto. Com o compasso da anacruse selecionado, Anac. muda o tamanho e "Sem anac." remove.
 - A anacruse **não conta** na numeração: o compasso seguinte é o 1, como no MuseScore. O número aparece no começo de cada linha, acima da clave.
 
 ## Ligaduras e linhas

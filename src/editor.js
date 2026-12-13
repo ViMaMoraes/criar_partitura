@@ -1494,7 +1494,7 @@ const PALETTES = [
   { name: 'Linhas', items: [['line:slur', '⌒', 'Ligadura de expressão (S)'], ['line:cresc', '<', 'Crescendo'], ['line:dim', '>', 'Diminuendo'], ['line:8va', '8va', 'Oitava acima'], ['line:8vb', '8vb', 'Oitava abaixo'], ['line:ped', 'Ped.', 'Pedal'], ['lineDel', '✕', 'Remover linhas da seleção']] },
   { name: 'Repetições e saltos', items: [['m:repStart', '𝄆', 'Início de repetição'], ['m:repEnd', '𝄇', 'Fim de repetição'], ['volta:1.', '1.', 'Casa 1'], ['volta:2.', '2.', 'Casa 2'], ['volta:3.', '3.', 'Casa 3'], ['mk:segno', '𝄋', 'Segno'], ['mk:coda', '𝄌', 'Coda'], ['j:D.C.', 'D.C.', 'Da Capo'], ['j:D.C. al Fine', 'D.C. al Fine', 'Da Capo al Fine'], ['j:D.C. al Coda', 'D.C. al Coda', 'Da Capo al Coda'], ['j:D.S.', 'D.S.', 'Dal Segno'], ['j:D.S. al Fine', 'D.S. al Fine', 'Dal Segno al Fine'], ['j:D.S. al Coda', 'D.S. al Coda', 'Dal Segno al Coda'], ['j:Fine', 'Fine', 'Fine'], ['j:To Coda', 'To Coda', 'Ao Coda']] },
   { name: 'Fórmulas de compasso', items: ['2/4', '3/4', '4/4', '5/4', '6/4', '2/2', '3/8', '6/8', '9/8', '12/8', '5/8', '7/8'].map((t) => ['time:' + t, t, `Mudar para ${t} a partir do compasso selecionado`])
-    .concat([['pickup:480', 'Anac. 1', 'Anacruse de 1 tempo (semínima)'], ['pickup:960', 'Anac. 2', 'Anacruse de 2 tempos'], ['pickup:1440', 'Anac. 3', 'Anacruse de 3 tempos'], ['pickup:240', 'Anac. ♪', 'Anacruse de uma colcheia'], ['pickup:0', 'Sem anac.', 'Remover anacruse']]) },
+    .concat([['pickup:480', 'Anac. 1', 'Anacruse de 1 tempo: cria um compasso curto antes do compasso selecionado'], ['pickup:960', 'Anac. 2', 'Anacruse de 2 tempos (antes do compasso selecionado)'], ['pickup:1440', 'Anac. 3', 'Anacruse de 3 tempos (antes do compasso selecionado)'], ['pickup:240', 'Anac. ♪', 'Anacruse de uma colcheia (antes do compasso selecionado)'], ['pickup:0', 'Sem anac.', 'Remover a anacruse (selecione o compasso dela)']]) },
   { name: 'Bateria', items: DRUMS.map((d) => ['drum:' + d.key, d.name.replace('Prato de ', 'Prato ').replace(' (rimshot)', ''), d.name + ' (no modo Notas entra no cursor; com nota selecionada, empilha)']) },
   { name: 'Pautas', items: [['tab', 'TAB', 'Mostrar/ocultar tablatura (violão, guitarra, baixo, cavaquinho, ukulele)']] },
   { name: 'Notação extra', items: [['breath:comma', ',', 'Respiração'], ['breath:caesura', '//', 'Cesura'], ['line:gliss', 'gliss.', 'Glissando até a próxima nota'], ['instch', 'Instr.', 'Troca de instrumento…'], ['txt:diagram', '▦', 'Diagrama de acorde (violão)'], ['txt:fig', '6 4', 'Baixo cifrado']] },
@@ -1560,12 +1560,16 @@ function runPalette(id) {
       return toast(r[0] === 0 ? `Fórmula de compasso: ${arg}` : `${arg} a partir do compasso ${r[0] + 1}`);
     }
     case 'pickup': {
+      // cria um compasso curto ANTES do compasso selecionado (o resto da partitura não muda)
       const ticks = +arg;
-      const full = M.timeAt(S.score, 0)[0] * (1920 / M.timeAt(S.score, 0)[1]);
+      const at = S.range ? S.range.m0 : S.sel ? S.sel.m : S.mode === 'input' ? S.cur.m : 0;
+      const isPickup = !!(S.score.mp && S.score.mp[at] && S.score.mp[at].len);
+      const full = M.timeAt(S.score, at)[0] * (1920 / M.timeAt(S.score, at)[1]);
       if (ticks >= full) return toast('A anacruse precisa ser menor que o compasso');
-      edit(() => M.setPickup(S.score, ticks));
-      S.sel = null; S.range = null; S.last = null; S.cur = { g: S.cur.g, v: 0, m: 0, t: 0 };
-      return toast(ticks ? 'Anacruse criada no primeiro compasso' : 'Anacruse removida');
+      if (!ticks && !isPickup) return toast('Selecione o compasso da anacruse para removê-la');
+      edit(() => M.insertPickup(S.score, ticks, at));
+      S.sel = null; S.range = null; S.last = null; S.cur = { g: S.cur.g, v: 0, m: at, t: 0 };
+      return toast(!ticks ? 'Anacruse removida' : isPickup ? 'Tamanho da anacruse alterado' : at === 0 ? 'Anacruse criada antes do primeiro compasso' : `Compasso curto criado antes do compasso ${at + 1}`);
     }
     case 'clef': return setClefChange(arg);
     case 'key': return openKeyChange();
@@ -2407,7 +2411,7 @@ export function openScore(score, msg) {
 /** Cria e abre uma partitura nova a partir das opções do assistente. */
 export function createScore(opts) {
   const score = M.newScore(opts);
-  if (opts.pickup) M.setPickup(score, opts.pickup);
+  if (opts.pickup) M.insertPickup(score, opts.pickup, 0);
   openScore(score, 'Partitura criada! Toque no título ou no compositor para editar, e em "Notas" para escrever.');
   flush();
   return score;
