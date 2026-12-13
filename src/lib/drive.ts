@@ -288,7 +288,18 @@ async function doSync(): Promise<void> {
     }
     const remote = await listRemote(folder);
     const byId = new Map<string, RemoteFile>();
-    for (const f of remote) if (f.appProperties?.mvcpId) byId.set(f.appProperties.mvcpId, f);
+    // arquivos repetidos da mesma partitura (versões antigas do app): fica um só, o resto vai para a lixeira
+    const groups = new Map<string, RemoteFile[]>();
+    for (const f of remote) { const id = f.appProperties?.mvcpId; if (id) groups.set(id, [...(groups.get(id) || []), f]); }
+    for (const [id, list] of groups) {
+      let keep = list[0];
+      if (list.length > 1) {
+        const sm0 = await meta.get<SyncMeta>('sync:' + id);
+        keep = list.find((f) => sm0 && f.id === sm0.fileId) || [...list].sort((a, b) => +(b.appProperties?.updated || 0) - +(a.appProperties?.updated || 0) || Date.parse(b.modifiedTime) - Date.parse(a.modifiedTime))[0];
+        for (const f of list) if (f !== keep) { try { await api(`${API}/files/${f.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trashed: true }) }); } catch (e) { if (e instanceof AuthError) throw e; } }
+      }
+      byId.set(id, keep);
+    }
     const local = await listScores();
     const localIds = new Set(local.map((l) => l.id));
     let pulled = 0, pushed = 0;
@@ -300,6 +311,15 @@ async function doSync(): Promise<void> {
       if (!r) {
         const s = await loadScore(l.id);
         if (!s) continue;
+        // já foi enviada antes: atualiza o mesmo arquivo (o Drive às vezes demora para listar um arquivo novo)
+        if (sm && sm.fileId) {
+          try {
+            await push(s, l.updated, folder, sm.fileId);
+            await meta.set('sync:' + l.id, { fileId: sm.fileId, synced: l.updated } satisfies SyncMeta);
+            pushed++;
+            continue;
+          } catch (e) { if (e instanceof AuthError) throw e; /* arquivo apagado no Drive: cria de novo */ }
+        }
         const fid = await push(s, l.updated, folder);
         await meta.set('sync:' + l.id, { fileId: fid, synced: l.updated } satisfies SyncMeta);
         pushed++;

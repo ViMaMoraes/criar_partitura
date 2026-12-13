@@ -6,6 +6,7 @@ import { toMusicXML, importFile, toMIDI, download, safeName } from './lib/io.js'
 import { instById, INSTRUMENTS, FAMILIES, DRUMS } from './lib/instruments';
 import { store, saveScore, restoreBackup, setThumb, allScores, onChange } from './lib/storage';
 import { makeThumb } from './lib/thumbs';
+import * as Drive from './lib/drive';
 
 // Ligações com a interface nova (tela inicial, assistente, seletor de instrumentos)
 const hooks = { home() {}, newScore() {}, instruments(_list, _apply) {}, showEditor() {}, drive() {} };
@@ -1114,6 +1115,21 @@ function stopPlay() {
   if (ph) ph.remove();
 }
 
+/** Salvar (Ctrl+S): grava no aparelho e, com o Drive conectado, atualiza o MESMO arquivo no Drive. */
+async function saveNow() {
+  flush();
+  if (Drive.isEnabled()) {
+    toast('Salvando no Drive…');
+    await new Promise((r) => setTimeout(r, 150)); // deixa o salvamento no aparelho terminar
+    await Drive.syncNow();
+    const st = Drive.getStatus();
+    toast(st.state === 'ok' ? 'Salvo no aparelho e no Drive' : st.state === 'offline' ? 'Salvo no aparelho. Vai para o Drive quando a internet voltar' : 'Salvo no aparelho. Drive: ' + (st.message || 'toque em ☁ Drive para conectar'), 3500);
+    return;
+  }
+  if (S.fileHandle) { saveFile('mvcp'); return; }
+  toast('Salvo neste aparelho. Para guardar no Google Drive, conecte em Arquivo → Sincronizar com o Google Drive', 4000);
+}
+
 // ---------- mixer (volume, mudo, solo, metrônomo) ----------
 function openMixer() {
   const box = $('#mixParts');
@@ -1556,7 +1572,7 @@ const CMD = {
     }
     $('#fileInput').click();
   },
-  save: () => saveFile('mvcp'),
+  save: () => saveNow(),
   saveAs: () => saveFile('mvcp', true),
   backup: () => saveFile('backup'),
   exportXml: () => saveFile('xml'),
@@ -1717,7 +1733,9 @@ function updateUI() {
   if (pos && list[pos.g]) {
     const sx = list[pos.g];
     const beat = pos.t / (1920 / S.score.timeDen) + 1;
-    txt += ` · ${sx.part.name}${sx.part.staves.length > 1 ? ` (pauta ${sx.s + 1})` : ''} · ${VNAMES[pos.v || 0]} · Compasso ${pos.m + 1}, tempo ${+beat.toFixed(2)}`;
+    const pk = !!(S.score.mp && S.score.mp[0] && S.score.mp[0].len);
+    const mlabel = pk ? (pos.m === 0 ? 'Anacruse' : 'Compasso ' + pos.m) : 'Compasso ' + (pos.m + 1);
+    txt += ` · ${sx.part.name}${sx.part.staves.length > 1 ? ` (pauta ${sx.s + 1})` : ''} · ${VNAMES[pos.v || 0]} · ${mlabel}, tempo ${+beat.toFixed(2)}`;
   }
   if (S.range) txt += ` · Compassos ${S.range.m0 + 1}–${S.range.m1 + 1} selecionados`;
   txt += ` · Duração: ${M.DUR_PT[S.dur]}${S.dots ? ' pontuada' : ''}`;
@@ -2012,7 +2030,7 @@ function onKey(e) {
     if (lk === 'k') { openText('harm'); return done(); }
     if (lk === 't') { openText('text'); return done(); }
     if (lk === 'm') { openText('reh'); return done(); }
-    if (lk === 's') { autosave(); if (e.shiftKey) saveFile('mvcp', true); else if (S.fileHandle) saveFile('mvcp'); else toast('Salvo neste aparelho (use Arquivo → Salvar no Drive para uma cópia)'); return done(); }
+    if (lk === 's') { if (e.shiftKey) saveFile('mvcp', true); else saveNow(); return done(); }
     if (k === 'ArrowUp') { shiftPitch(12, true); return done(); }
     if (k === 'ArrowDown') { shiftPitch(-12, true); return done(); }
     if (k === 'Delete' || k === 'Backspace') { CMD.deleteMeasure(); return done(); }
@@ -2356,6 +2374,7 @@ export function openScore(score, msg) {
 /** Cria e abre uma partitura nova a partir das opções do assistente. */
 export function createScore(opts) {
   const score = M.newScore(opts);
+  if (opts.pickup) M.setPickup(score, opts.pickup);
   openScore(score, 'Partitura criada! Toque no título ou no compositor para editar, e em "Notas" para escrever.');
   flush();
   return score;

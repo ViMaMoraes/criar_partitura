@@ -52,6 +52,11 @@ A entrada de notas segue o jeito do MuseScore: modo **N**, letras **A–G**, dur
 
 Com um teclado Bluetooth (como o Book Cover Keyboard) todos os atalhos do MuseScore funcionam. Veja **Arquivo → Atalhos e ajuda**.
 
+## Anacruse e numeração
+
+- **Anacruse:** escolha no assistente de nova partitura (colcheia, 1, 2 ou 3 tempos…) ou depois na paleta Fórmulas de compasso (Anac.).
+- A anacruse **não conta** na numeração: o compasso seguinte é o 1, como no MuseScore. O número aparece no começo de cada linha, acima da clave.
+
 ## Pausas
 
 - **Botão 𝄽 (modo pausa):** liga a entrada de pausas; cada toque na pauta coloca uma pausa da duração escolhida. Toque de novo para voltar às notas. A tecla **0** coloca uma pausa no cursor.
@@ -75,6 +80,8 @@ Com um teclado Bluetooth (como o Book Cover Keyboard) todos os atalhos do MuseSc
   - Num aparelho novo, conectar o Drive traz todas as partituras de volta.
   - Se a mesma partitura mudar em dois lugares, o app guarda as duas versões ("… (versão do Drive)").
   - Excluir uma partitura no app manda o arquivo para a **lixeira do Drive** (recuperável por 30 dias).
+  - **Salvar (Ctrl+S)** grava no aparelho e atualiza o **mesmo** arquivo no Drive (não cria outro). Para uma cópia separada: Arquivo → Salvar uma cópia em arquivo.
+  - Se o Drive tiver arquivos repetidos da mesma partitura (versões antigas do app), fica só um e os outros vão para a lixeira.
   - O app só acessa os arquivos que ele mesmo cria (permissão `drive.file`).
   - Precisa de um **ID do cliente OAuth** do Google Cloud (grátis); o app mostra o passo a passo e o endereço a cadastrar.
   - No tablet/celular e no app instalado, o login vai para a página do Google e volta (a janelinha não funciona no app instalado do Android). Para isso, o ID do cliente precisa ter o endereço do site em **URIs de redirecionamento autorizados** (ex.: `https://partitura.mmoraes.com.br/`).

@@ -173,6 +173,8 @@ export interface NewScoreOptions {
   timeDen?: number;
   keyFifths?: number;
   measures?: number;
+  /** anacruse em ticks (0 = sem) */
+  pickup?: number;
   parts: TemplatePart[];
   tab?: boolean;
 }

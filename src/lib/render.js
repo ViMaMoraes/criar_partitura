@@ -369,6 +369,7 @@ export function renderScore(el, score, opts) {
     if (m === r.m1 && r.t1 != null && t >= r.t1 - 0.01) return false;
     return true;
   };
+  const vt0 = (m) => !!mprops(score, m).volta;
   const voltaType = (m) => {
     const lab = mprops(score, m).volta;
     if (!lab) return null;
@@ -407,7 +408,11 @@ export function renderScore(el, score, opts) {
         else if (mLast === nM - 1 || pl.bar === 'final') st.setEndBarType(vf.Barline.type.END);
         else if (pl.bar === 'double') st.setEndBarType(vf.Barline.type.DOUBLE);
         if (li === 0) {
-          if (first && m > 0) st.setMeasure(pickup ? m : m + 1);
+          if (first && m > 0) {
+            // número do compasso no começo da linha, acima da clave (a anacruse não conta, como no MuseScore)
+            const ny = st.getYForLine(0) - (p.reh ? 44 : 12) - (vt0(m) ? 16 : 0);
+            svgEl('text', { x: x + 4, y: ny, 'font-family': 'Georgia, serif', 'font-style': 'italic', 'font-size': 14, fill: '#333', stroke: '#fff', 'stroke-width': 4, 'paint-order': 'stroke', 'stroke-linejoin': 'round', class: 'mnum' }, svg).textContent = String(pickup ? m : m + 1);
+          }
           const vt = voltaType(m);
           if (vt) st.setVoltaType(vt.type, vt.lab, -5);
           if (p.reh) st.setSection(p.reh, -38, 0, 16, true);

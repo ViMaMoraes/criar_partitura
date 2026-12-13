@@ -46,6 +46,7 @@
   let timeDen = $state(4);
   let tempo = $state(100);
   let measures = $state(32);
+  let pickup = $state(0); // anacruse (ticks)
 
   const COMMON = ['piano', 'voice', 'guitar', 'violin', 'flute', 'eguitar', 'ebass', 'cello'];
   const shown = $derived(
@@ -102,7 +103,7 @@
     }
     onCreate?.({
       title: title.trim() || 'Sem título', subtitle: subtitle.trim(), composer: composer.trim(), lyricist: lyricist.trim(),
-      keyFifths, timeNum, timeDen, tab: showTab && hasTabInst, tempo: Math.max(20, Math.min(400, tempo || 100)), measures: Math.max(1, Math.min(999, measures || 32)),
+      keyFifths, timeNum, timeDen, tab: showTab && hasTabInst, tempo: Math.max(20, Math.min(400, tempo || 100)), measures: Math.max(1, Math.min(999, measures || 32)), pickup: +pickup || 0,
       parts: parts.map((p): TemplatePart => {
         const inst = instById(p.inst);
         const abbr = p.name === inst.name ? inst.abbr : inst.abbr.replace(/\.$/, '') + '.' + (p.name.startsWith(inst.name) ? p.name.slice(inst.name.length) : '');
@@ -228,6 +229,16 @@
         <div class="grid2 small">
           <label>Andamento (semínimas por minuto)<input type="number" min="20" max="400" bind:value={tempo} /></label>
           <label>Número de compassos<input type="number" min="1" max="999" bind:value={measures} /></label>
+          <label>Anacruse (começa antes do 1º compasso)
+            <select bind:value={pickup}>
+              <option value={0}>Sem anacruse</option>
+              <option value={240}>1 colcheia</option>
+              <option value={480}>1 semínima (1 tempo)</option>
+              <option value={720}>Semínima pontuada</option>
+              <option value={960}>2 tempos</option>
+              <option value={1440}>3 tempos</option>
+            </select>
+          </label>
         </div>
       </div>
     {/if}
