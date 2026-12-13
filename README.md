@@ -64,7 +64,9 @@ Com um teclado Bluetooth (como o Book Cover Keyboard) todos os atalhos do MuseSc
 - Com notas já escritas: selecione as notas (toque na primeira, ligue **Faixa** e toque na última, ou Shift + toque) e toque no botão de ligadura (ou S): ela vale exatamente para essas notas.
 - Logo depois de criar, **toque numa nota** para mudar onde a ligadura termina (ou começa). Shift + → / ← também estende.
 - Para mudar o tamanho de uma ligadura que já existe: selecione o novo trecho de notas e toque em ⌒ de novo — ela é ajustada (não cria outra).
-- Vale igual para crescendo, diminuendo, 8va, pedal e glissando.
+- **Ajuste manual (como no MuseScore):** toque na ligadura (ou no crescendo/diminuendo) para selecionar. Aparecem bolinhas nas pontas: arraste até a nota onde deve começar/terminar. Na ligadura, arraste o quadradinho do meio para curvar mais ou menos, e **X** vira para o outro lado. **Del** apaga.
+- A ligadura desvia das notas e das hastes; o crescendo/diminuendo vai do começo da 1ª nota até o fim da última (não passa do compasso).
+- Vale igual para 8va, pedal e glissando (selecionar notas e tocar de novo ajusta).
 
 ## Pausas
 

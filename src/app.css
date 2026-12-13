@@ -291,3 +291,6 @@ dd { margin: 0; color: var(--muted); }
 
 /* barra do compasso: arrastar com dedo/caneta sem rolar a tela */
 .bar-handles rect { touch-action: none; cursor: col-resize; }
+
+/* pontos para ajustar ligaduras e crescendos */
+.sp-handle { touch-action: none; cursor: grab; }

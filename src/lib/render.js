@@ -644,7 +644,7 @@ export function renderScore(el, score, opts) {
             if (!tickX.has(tk) || nx < tickX.get(tk)) tickX.set(tk, nx);
             let ys = [];
             try { ys = notes[i].getYs(); } catch (e) { /* noop */ }
-            seq[key].push({ ev, note: notes[i], sys: si, m, t });
+            seq[key].push({ ev, note: notes[i], sys: si, m, t, len, top: vstaves[li].getYForLine(0), bot: vstaves[li].getYForLine(4), mx1: x + w, sx: startX });
             events.push({ t, v, len, x: nx, ys, ev });
           });
         });
@@ -688,6 +688,86 @@ export function renderScore(el, score, opts) {
     }
   });
 
+  // ---- ligadura de expressão (curva desenhada pelo app, desviando das notas e hastes) ----
+  layout.spanHits = [];
+  const sysEnd = (si) => systems[si].left + systems[si].widths.reduce((a, b) => a + b, 0);
+  const geom = (e) => {
+    const n = e.note;
+    let ys = [0], x0 = 0, x1 = 0, dir = 1, st = null;
+    try { ys = n.getYs(); x0 = n.getAbsoluteX(); x1 = x0 + n.getGlyphWidth(); } catch (err) { /* noop */ }
+    try { dir = n.getStemDirection(); } catch (err) { /* noop */ }
+    const hasStem = !e.ev.rest && e.ev.dur < 1920;
+    if (hasStem) { try { const ex = n.getStemExtents(); st = { top: Math.min(ex.topY, ex.baseY), bot: Math.max(ex.topY, ex.baseY) }; } catch (err) { /* noop */ } }
+    return { x0, x1, cx: (x0 + x1) / 2, hy: Math.min(...ys), ly: Math.max(...ys), dir, st };
+  };
+  // ponto de encaixe da ponta da ligadura numa nota
+  const anchor = (g, up, atStart) => {
+    if (up) {
+      if (g.st && g.dir > 0) return { x: atStart ? g.x1 + 1 : g.x1 - 1, y: g.st.top - 5 }; // haste para cima: perto da ponta da haste
+      return { x: g.cx, y: g.hy - 9 };
+    }
+    if (g.st && g.dir < 0) return { x: atStart ? g.x0 + 1 : g.x0 - 1, y: g.st.bot + 5 };
+    return { x: g.cx, y: g.ly + 9 };
+  };
+  const cubic = (p0, p1, p2, p3, u) => {
+    const v = 1 - u;
+    return { x: v * v * v * p0.x + 3 * v * v * u * p1.x + 3 * v * u * u * p2.x + u * u * u * p3.x, y: v * v * v * p0.y + 3 * v * v * u * p1.y + 3 * v * u * u * p2.y + u * u * u * p3.y };
+  };
+  function drawSlur(sp, items, up, firstSeg, lastSeg, color, selected) {
+    const gs = items.map(geom);
+    const p0 = firstSeg ? anchor(gs[0], up, true) : { x: gs[0].x0 - 18, y: anchor(gs[0], up, true).y };
+    const p3 = lastSeg ? anchor(gs[gs.length - 1], up, false) : { x: sysEnd(items[0].sys) - 2, y: anchor(gs[gs.length - 1], up, false).y };
+    const dx = Math.max(10, p3.x - p0.x);
+    const sgn = up ? -1 : 1;
+    // altura mínima para não encostar nas notas e hastes do meio
+    let h = Math.min(36, 7 + dx * 0.06);
+    gs.forEach((g) => {
+      const u = (g.cx - p0.x) / dx;
+      if (u <= 0.08 || u >= 0.92) return;
+      const chord = p0.y + (p3.y - p0.y) * u;
+      const ext = up ? Math.min(g.hy - 7, g.st && g.dir > 0 ? g.st.top - 5 : Infinity) : Math.max(g.ly + 7, g.st && g.dir < 0 ? g.st.bot + 5 : -Infinity);
+      const need = up ? chord - ext : ext - chord;
+      if (need > 0) h = Math.max(h, need / (3 * u * (1 - u)) + 2);
+    });
+    h = Math.max(3, Math.min(140, h + (sp.bow || 0)));
+    const c1 = { x: p0.x + dx * 0.25, y: p0.y + sgn * h }, c2 = { x: p3.x - dx * 0.25, y: p3.y + sgn * h };
+    const t = Math.min(2.6, h * 0.25); // espessura no meio
+    const i1 = { x: c1.x, y: c1.y - sgn * t }, i2 = { x: c2.x, y: c2.y - sgn * t };
+    svgEl('path', { d: `M${p0.x} ${p0.y} C${c1.x} ${c1.y} ${c2.x} ${c2.y} ${p3.x} ${p3.y} C${i2.x} ${i2.y} ${i1.x} ${i1.y} ${p0.x} ${p0.y} Z`, fill: color, stroke: color, 'stroke-width': 0.6, class: 'slur' }, svg);
+    const pts = []; for (let u = 0; u <= 1.001; u += 0.08) pts.push(cubic(p0, c1, c2, p3, u));
+    const mid = cubic(p0, c1, c2, p3, 0.5);
+    layout.spanHits.push({ id: sp.id, type: sp.type, g: sp.g, up, pts, a: firstSeg ? p0 : null, b: lastSeg ? p3 : null, mid: firstSeg ? mid : null });
+    if (selected) handles(p0, p3, firstSeg, lastSeg, firstSeg ? mid : null);
+  }
+  // ---- crescendo / diminuendo: do começo da 1ª nota até o fim da duração da última ----
+  function drawHairpin(sp, items, firstSeg, lastSeg, list, color, selected) {
+    const f = items[0], l = items[items.length - 1];
+    const gf = geom(f);
+    // pausa de compasso fica no meio do compasso: o crescendo começa no início do compasso
+    let xs = f.ev.mr ? f.sx : firstSeg ? gf.x0 : gf.x0 - 16;
+    if (firstSeg && f.ev.dyn) xs += f.ev.dyn.length * 9 + 8; // não passa por cima da dinâmica
+    let xe;
+    if (lastSeg) {
+      const idx = list.indexOf(l), nx = list[idx + 1];
+      if (nx && nx.sys === l.sys && nx.m === l.m) { const gn = geom(nx); xe = gn.x0 - 8 - (nx.ev.dyn ? 4 : 0); } else xe = l.mx1 - 8;
+    } else xe = sysEnd(l.sys) - 4;
+    if (xe - xs < 18) xe = xs + 18;
+    const yc = f.bot + 30 + (sp.dy || 0);
+    const op = 6, cresc = sp.type === 'cresc';
+    const open0 = cresc ? (firstSeg ? 0 : op * 0.5) : op, open1 = cresc ? op : (lastSeg ? 0 : op * 0.5);
+    svgEl('path', { d: `M${xe} ${yc - open1} L${xs} ${yc - open0} M${xs} ${yc + open0} L${xe} ${yc + open1}`, fill: 'none', stroke: color, 'stroke-width': 1.3, class: 'hairpin' }, svg);
+    const p0 = { x: xs, y: yc }, p3 = { x: xe, y: yc };
+    layout.spanHits.push({ id: sp.id, type: sp.type, g: sp.g, up: false, pts: [p0, { x: (xs + xe) / 2, y: yc }, p3, { x: xs + (xe - xs) * 0.25, y: yc }, { x: xs + (xe - xs) * 0.75, y: yc }], a: firstSeg ? p0 : null, b: lastSeg ? p3 : null, mid: null });
+    if (selected) handles(p0, p3, firstSeg, lastSeg, null);
+  }
+  function handles(p0, p3, firstSeg, lastSeg, mid) {
+    const hg = svgEl('g', { class: 'sp-handles' }, svg);
+    const r = 7;
+    if (firstSeg) svgEl('circle', { cx: p0.x, cy: p0.y, r, fill: '#fff', stroke: SEL, 'stroke-width': 2.5, class: 'sp-handle', 'data-h': 'a' }, hg);
+    if (lastSeg) svgEl('circle', { cx: p3.x, cy: p3.y, r, fill: '#fff', stroke: SEL, 'stroke-width': 2.5, class: 'sp-handle', 'data-h': 'b' }, hg);
+    if (mid) svgEl('rect', { x: mid.x - 7, y: mid.y - 7, width: 14, height: 14, rx: 3, fill: SEL, stroke: '#fff', 'stroke-width': 1.5, class: 'sp-handle', 'data-h': 'mid' }, hg);
+  }
+
   // linhas: ligadura de expressão, crescendo/diminuendo, 8va/8vb, pedal
   const posKey = (p) => p.m * 100000 + p.t;
   (score.spanners || []).forEach((sp) => {
@@ -699,22 +779,18 @@ export function renderScore(el, score, opts) {
     const bySys = [];
     inside.forEach((e) => { const last = bySys[bySys.length - 1]; if (last && last.sys === e.sys) last.items.push(e); else bySys.push({ sys: e.sys, items: [e] }); });
     const style = opts.selSpanner === sp.id ? { fillStyle: SEL, strokeStyle: SEL } : null;
-    bySys.forEach((seg) => {
+    const color = style ? SEL : '#111';
+    // ligadura: acima, a não ser que todas as hastes sejam para cima (como no MuseScore); sp.up força o lado
+    const up = sp.up != null ? !!sp.up : !inside.filter((e) => !e.ev.rest).every((e) => { try { return e.note.getStemDirection() > 0; } catch (err) { return true; } });
+    bySys.forEach((seg, k) => {
       const f = seg.items[0].note, l = seg.items[seg.items.length - 1].note;
+      const firstSeg = k === 0, lastSeg = k === bySys.length - 1;
       try {
         if (sp.type === 'slur') {
           if (f === l && bySys.length === 1) return;
-          const down = f.getStemDirection && f.getStemDirection() < 0;
-          const pos = down ? vf.Curve.Position.NEAR_TOP : vf.Curve.Position.NEAR_HEAD;
-          const c = new vf.Curve(f, l, { cps: [{ x: 0, y: 12 }, { x: 0, y: 12 }], position: pos, position_end: pos });
-          if (style) c.setStyle(style);
-          c.setContext(ctx).draw();
+          drawSlur(sp, seg.items, up, firstSeg, lastSeg, color, !!style);
         } else if (sp.type === 'cresc' || sp.type === 'dim') {
-          const h = new vf.StaveHairpin({ first_note: f, last_note: l }, sp.type === 'cresc' ? vf.StaveHairpin.type.CRESC : vf.StaveHairpin.type.DECRESC);
-          h.setRenderOptions({ height: 10, y_shift: 12, left_shift_px: 0, right_shift_px: f === l ? -30 : 0 });
-          h.setPosition(vf.Modifier.Position.BELOW);
-          if (style) h.setStyle(style);
-          h.setContext(ctx).draw();
+          drawHairpin(sp, seg.items, firstSeg, lastSeg, list, color, !!style);
         } else if (sp.type === 'gliss') {
           if (f === l) return;
           const fx = f.getAbsoluteX() + f.getGlyphWidth() + 3, lx = l.getAbsoluteX() - 3;

@@ -992,6 +992,11 @@ function applyTransposeDialog() {
 // X: inverte a haste · J: troca a grafia (enarmonia)
 const STAFF_MID = { treble: 34, treble8: 34, bass: 22, alto: 28, tenor: 26, percussion: 34 };
 function flipStem() {
+  if (S.selSpanner && S.mode === 'normal') {
+    const sp = (S.score.spanners || []).find((x) => x.id === S.selSpanner);
+    const hit = S.layout && (S.layout.spanHits || []).find((h) => h.id === S.selSpanner);
+    if (sp && sp.type === 'slur') { edit(() => { const s = S.score.spanners.find((x) => x.id === sp.id); s.up = !(hit ? hit.up : true); delete s.bow; }); S.selSpanner = sp.id; return; }
+  }
   const list = targets();
   if (!list.length) return toast('Selecione uma nota');
   edit(() => {
@@ -1927,6 +1932,16 @@ function onScoreClick(e) {
   const hdr = e.target.closest && e.target.closest('[data-field]');
   if (hdr) { startHeaderEdit(hdr.getAttribute('data-field')); return; }
   const pt = scorePoint(e);
+  // tocou numa ligadura ou num crescendo/diminuendo: seleciona (aparecem os pontos para ajustar)
+  if (S.mode === 'normal' && !e.shiftKey && !S.rangeMode) {
+    const spHit = spannerAt(pt);
+    if (spHit) {
+      S.selSpanner = spHit.id; S.sel = null; S.range = null;
+      scheduleRender();
+      if (!spannerAt.hinted) { spannerAt.hinted = true; toast(spHit.type === 'slur' ? 'Arraste as bolinhas para mudar onde começa/termina e o quadrado para curvar. X vira para o outro lado, Del apaga.' : 'Arraste as bolinhas para mudar o começo e o fim. Del apaga.', 5000); }
+      return;
+    }
+  }
   const hit = hitTest(S.layout, pt.x, pt.y);
   $('#scoreWrap').focus({ preventScroll: true });
   const prevSpanner = S.selSpanner;
@@ -1984,6 +1999,7 @@ function onScoreDblClick(e) {
 }
 
 function onScoreMove(e) {
+  if (spDrag) { moveSpannerDrag(e); return; }
   if (barDrag) { moveBarDrag(e); return; }
   if (S.layout && e.pointerType !== 'touch') $('#scoreWrap').style.cursor = barAt(e) ? 'col-resize' : '';
   if (!S.layout || S.mode !== 'input' || e.pointerType === 'touch') return;
@@ -1991,6 +2007,115 @@ function onScoreMove(e) {
   const hit = hitTest(S.layout, pt.x, pt.y);
   if (!hit) return drawShadow(S.layout, null);
   drawShadow(S.layout, hit, pitchFromY(hit.box.clef, hit.box.top, pt.y, hit.box.fifths), false, S.voice);
+}
+
+// ---------- ligaduras e crescendos: selecionar e ajustar arrastando ----------
+function distToPts(pt, pts) {
+  let d = Infinity;
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const a = pts[i], b = pts[i + 1];
+    const vx = b.x - a.x, vy = b.y - a.y, L = vx * vx + vy * vy || 1;
+    const u = Math.max(0, Math.min(1, ((pt.x - a.x) * vx + (pt.y - a.y) * vy) / L));
+    d = Math.min(d, Math.hypot(pt.x - (a.x + u * vx), pt.y - (a.y + u * vy)));
+  }
+  return d;
+}
+function spannerAt(pt) {
+  const hits = (S.layout && S.layout.spanHits) || [];
+  const tol = 9 / S.layout.zoom;
+  let best = null;
+  for (const h of hits) {
+    const pts = h.type === 'slur' ? h.pts : [...h.pts].sort((a, b) => a.x - b.x);
+    const d = distToPts(pt, pts) - (h.type === 'slur' ? 0 : 4);
+    if (d < tol && (!best || d < best.d)) best = { ...h, d };
+  }
+  return best;
+}
+function handleAt(e) {
+  if (!S.selSpanner || !S.layout || !S.layout.spanHits) return null;
+  const pt = scorePoint(e);
+  const tol = 22 / S.layout.zoom;
+  let best = null;
+  for (const h of S.layout.spanHits) {
+    if (h.id !== S.selSpanner) continue;
+    for (const k of ['a', 'b', 'mid']) {
+      const p = h[k];
+      if (!p) continue;
+      const d = Math.hypot(pt.x - p.x, pt.y - p.y);
+      if (d < tol && (!best || d < best.d)) best = { k, d, hit: h, p };
+    }
+  }
+  return best;
+}
+let spDrag = null;
+function startSpannerDrag(e) {
+  const h = handleAt(e);
+  if (!h) return false;
+  const sp = (S.score.spanners || []).find((x) => x.id === S.selSpanner);
+  if (!sp) return false;
+  spDrag = { k: h.k, id: sp.id, cy: e.clientY, cx: e.clientX, bow0: sp.bow || 0, up: h.hit.up, g: sp.g, moved: false };
+  return true;
+}
+let spRaf = 0;
+function moveSpannerDrag(e) {
+  if (!spDrag) return;
+  const z = S.layout.zoom;
+  const dy = (e.clientY - spDrag.cy) / z, dx = (e.clientX - spDrag.cx) / z;
+  if (Math.abs(dy) + Math.abs(dx) > 3) spDrag.moved = true;
+  if (!spDrag.moved) return;
+  if (spDrag.k === 'mid') {
+    // curvatura: puxar para longe das notas curva mais; para perto, menos
+    const sp = S.score.spanners.find((x) => x.id === spDrag.id);
+    if (!sp) return;
+    sp.bow = Math.round(spDrag.bow0 + (spDrag.up ? -dy : dy));
+    cancelAnimationFrame(spRaf); spRaf = requestAnimationFrame(renderNow);
+    return;
+  }
+  // ponta: mostra onde vai ficar (a ponta encaixa na nota mais próxima ao soltar)
+  const pt = scorePoint(e);
+  let g = S.layout.overlay.querySelector('.sp-ghost');
+  if (!g) { g = document.createElementNS('http://www.w3.org/2000/svg', 'circle'); g.setAttribute('class', 'sp-ghost'); g.setAttribute('r', '8'); g.setAttribute('fill', 'rgba(26,115,232,.35)'); g.setAttribute('stroke', '#1a73e8'); g.setAttribute('stroke-width', '2'); S.layout.overlay.appendChild(g); }
+  g.setAttribute('cx', pt.x); g.setAttribute('cy', pt.y);
+}
+function nearestNoteIn(g, pt) {
+  let best = null;
+  for (const b of S.layout.boxes) {
+    if (b.g !== g || b.mm) continue;
+    if (pt.y < b.top - 90 || pt.y > b.bot + 90) continue;
+    for (const ev of b.events) {
+      if (ev.ev && ev.ev.rest) continue;
+      const d = Math.abs(ev.x - pt.x) + Math.abs(((b.top + b.bot) / 2) - pt.y) * 0.3;
+      if (!best || d < best.d) best = { d, m: b.m, t: ev.t, v: ev.v || 0 };
+    }
+  }
+  return best;
+}
+function endSpannerDrag(e) {
+  if (!spDrag) return;
+  const d = spDrag; spDrag = null;
+  const gh = S.layout && S.layout.overlay.querySelector('.sp-ghost');
+  if (gh) gh.remove();
+  if (!d.moved) return;
+  suppressClick = true; setTimeout(() => { suppressClick = false; }, 350);
+  const sp = S.score.spanners.find((x) => x.id === d.id);
+  if (!sp) return;
+  if (d.k === 'mid') {
+    const bow = sp.bow || 0;
+    sp.bow = d.bow0; // volta e grava com desfazer
+    edit(() => { const s = S.score.spanners.find((x) => x.id === d.id); if (bow) s.bow = bow; else delete s.bow; });
+    S.selSpanner = d.id;
+    return;
+  }
+  const n = nearestNoteIn(d.g, scorePoint(e));
+  if (!n) return;
+  const key = (p) => p.m * 1e5 + p.t;
+  edit(() => {
+    const s = S.score.spanners.find((x) => x.id === d.id);
+    const np = { m: n.m, t: n.t };
+    if (d.k === 'a') { if (key(np) <= key(s.b)) s.a = np; else { s.a = s.b; s.b = np; } }
+    else if (key(np) >= key(s.a)) s.b = np; else { s.b = s.a; s.a = np; }
+  });
+  S.selSpanner = d.id;
 }
 
 // ---------- largura do compasso: segurar a barra do fim do compasso e arrastar ----------
@@ -2114,7 +2239,7 @@ function onKey(e) {
   }
   if (e.shiftKey && (k === 'ArrowRight' || k === 'ArrowLeft') && S.selSpanner) { extendSpanner(k === 'ArrowRight' ? 1 : -1); return done(); }
   if (e.shiftKey && (k === 'ArrowRight' || k === 'ArrowLeft') && S.mode === 'normal' && (S.sel || S.range)) { extendRange(k === 'ArrowRight' ? 1 : -1); return done(); }
-  if ((k === 'x' || k === 'X') && !e.shiftKey && (S.sel || S.range || S.last)) { flipStem(); return done(); }
+  if ((k === 'x' || k === 'X') && !e.shiftKey && (S.sel || S.range || S.last || S.selSpanner)) { flipStem(); return done(); }
   if ((k === 'j' || k === 'J') && !e.shiftKey && (S.sel || S.range || S.last)) { respell(); return done(); }
   if (k === 'n' || k === 'N') {
     if (e.shiftKey && S.mode !== 'input') { toggleArt('ten'); return done(); }
@@ -2229,14 +2354,16 @@ function bind() {
   $('#followBtn').addEventListener('click', () => setFollow(true));
   wrap.addEventListener('pointermove', onScoreMove);
   wrap.addEventListener('pointerdown', (e) => {
-    if (e.button > 0 || !startBarDrag(e)) return;
+    if (e.button > 0) return;
+    if (startSpannerDrag(e)) { e.preventDefault(); try { wrap.setPointerCapture(e.pointerId); } catch (err) { /* noop */ } return; }
+    if (!startBarDrag(e)) return;
     e.preventDefault();
     try { wrap.setPointerCapture(e.pointerId); } catch (err) { /* noop */ }
   });
-  wrap.addEventListener('pointerup', endBarDrag);
+  wrap.addEventListener('pointerup', (e) => { if (spDrag) endSpannerDrag(e); else endBarDrag(e); });
   wrap.addEventListener('pointercancel', () => { barDrag = null; const g = S.layout && S.layout.overlay.querySelector('.bar-guide'); if (g) g.remove(); });
   // no dedo: segurando a barra do compasso, a tela não rola
-  wrap.addEventListener('touchstart', (e) => { if (e.touches.length === 1 && barAt(e.touches[0])) e.preventDefault(); }, { passive: false });
+  wrap.addEventListener('touchstart', (e) => { if (e.touches.length === 1 && (handleAt(e.touches[0]) || barAt(e.touches[0]))) e.preventDefault(); }, { passive: false });
   wrap.addEventListener('pointerleave', () => S.layout && drawShadow(S.layout, null));
   wrap.addEventListener('touchstart', (e) => {
     if (e.touches.length === 2) { pinch.active = true; pinch.d0 = touchDist(e.touches); pinch.z0 = S.zoom; }
