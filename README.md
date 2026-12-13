@@ -57,6 +57,13 @@ Com um teclado Bluetooth (como o Book Cover Keyboard) todos os atalhos do MuseSc
 - **Anacruse:** escolha no assistente de nova partitura (colcheia, 1, 2 ou 3 tempos…) ou depois na paleta Fórmulas de compasso (Anac.).
 - A anacruse **não conta** na numeração: o compasso seguinte é o 1, como no MuseScore. O número aparece no começo de cada linha, acima da clave.
 
+## Ligaduras e linhas
+
+- Selecione as notas (toque na primeira, ligue **Faixa** e toque na última, ou Shift + toque) e toque em **⌒** (ou tecla S): a ligadura vale exatamente para essas notas.
+- Logo depois de criar, **toque numa nota** para mudar onde a ligadura termina (ou começa). Shift + → / ← também estende.
+- Para mudar o tamanho de uma ligadura que já existe: selecione o novo trecho de notas e toque em ⌒ de novo — ela é ajustada (não cria outra).
+- Vale igual para crescendo, diminuendo, 8va, pedal e glissando.
+
 ## Pausas
 
 - **Botão 𝄽 (modo pausa):** liga a entrada de pausas; cada toque na pauta coloca uma pausa da duração escolhida. Toque de novo para voltar às notas. A tecla **0** coloca uma pausa no cursor.

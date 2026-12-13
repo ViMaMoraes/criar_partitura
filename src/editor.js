@@ -547,12 +547,23 @@ function nextPos(pos, notesOnly) {
 }
 function addSpanner(type) {
   const made = [];
+  const adjusted = [];
   if (S.range && S.mode === 'normal') {
-    for (let g = S.range.g0; g <= S.range.g1; g++) {
-      const first = M.eventsWithTicks(trk(g, 0).measures[S.range.m0]);
-      const last = M.eventsWithTicks(trk(g, 0).measures[S.range.m1]);
+    const r = S.range;
+    for (let g = r.g0; g <= r.g1; g++) {
+      const first = M.eventsWithTicks(trk(g, 0).measures[r.m0]);
+      const last = M.eventsWithTicks(trk(g, 0).measures[r.m1]);
       if (!first.length || !last.length) continue;
-      made.push({ id: M.uid(), type, g, v: 0, a: { m: S.range.m0, t: first[0].t }, b: { m: S.range.m1, t: last[last.length - 1].t } });
+      // só as notas selecionadas (não o compasso inteiro)
+      const a0 = r.t0 != null ? (first.find((x) => x.t >= r.t0 - 0.01) || first[0]) : first[0];
+      const inEnd = r.t1 != null ? last.filter((x) => x.t < r.t1 - 0.01) : last;
+      const b0 = inEnd.length ? inEnd[inEnd.length - 1] : last[last.length - 1];
+      const a = { m: r.m0, t: a0.t }, b = { m: r.m1, t: b0.t };
+      // já tem uma ligadura/linha igual nessas notas: ajusta o tamanho dela em vez de criar outra
+      const key = (p) => p.m * 1e5 + p.t;
+      const old = (S.score.spanners || []).find((sp) => sp.type === type && sp.g === g && (sp.v || 0) === 0 && key(sp.a) <= key(b) && key(sp.b) >= key(a));
+      if (old) adjusted.push({ id: old.id, a, b });
+      else made.push({ id: M.uid(), type, g, v: 0, a, b });
     }
   } else {
     const t = target();
@@ -560,11 +571,30 @@ function addSpanner(type) {
     const end = nextPos({ g: t.g, v: t.v || 0, m: t.m, t: t.t }, type === 'slur' || type === 'gliss') || t;
     made.push({ id: M.uid(), type, g: t.g, v: t.v || 0, a: { m: t.m, t: t.t }, b: { m: end.m, t: end.t } });
   }
-  if (!made.length) return;
-  edit(() => { S.score.spanners = S.score.spanners || []; S.score.spanners.push(...made); });
-  S.selSpanner = made[made.length - 1].id;
-  if (!S.range) toast('Use Shift + → / ← para estender a linha');
+  if (!made.length && !adjusted.length) return;
+  edit(() => {
+    S.score.spanners = S.score.spanners || [];
+    S.score.spanners.push(...made);
+    for (const ad of adjusted) { const sp = S.score.spanners.find((x) => x.id === ad.id); if (sp) { sp.a = ad.a; sp.b = ad.b; } }
+  });
+  S.selSpanner = (made[made.length - 1] || adjusted[adjusted.length - 1]).id;
+  if (adjusted.length && !made.length) toast(type === 'slur' ? 'Ligadura ajustada às notas selecionadas' : 'Linha ajustada à seleção');
+  else if (!S.range) toast('Toque na última nota para ajustar o tamanho (ou Shift + → / ←)', 3500);
   scheduleRender();
+}
+/** Com uma linha recém-criada selecionada, tocar numa nota da mesma pauta move o fim (ou o começo) até ela. */
+function adjustSpannerTo(g, v, m, t) {
+  const sp = (S.score.spanners || []).find((s) => s.id === S.selSpanner);
+  if (!sp || sp.g !== g || (sp.v || 0) !== (v || 0)) return false;
+  const key = (p) => p.m * 1e5 + p.t, x = m * 1e5 + t;
+  if (x === key(sp.a) || x === key(sp.b)) { S.selSpanner = null; return false; }
+  edit(() => {
+    const s = S.score.spanners.find((y) => y.id === sp.id);
+    if (x < key(s.a)) s.a = { m, t }; else s.b = { m, t };
+  });
+  S.selSpanner = null; // pronto; para ajustar de novo, selecione as notas e toque na ligadura
+  toast(sp.type === 'slur' ? 'Ligadura ajustada' : 'Linha ajustada');
+  return true;
 }
 function extendSpanner(dir) {
   const sp = (S.score.spanners || []).find((s) => s.id === S.selSpanner);
@@ -1865,6 +1895,7 @@ function onScoreClick(e) {
   const pt = scorePoint(e);
   const hit = hitTest(S.layout, pt.x, pt.y);
   $('#scoreWrap').focus({ preventScroll: true });
+  const prevSpanner = S.selSpanner;
   S.selSpanner = null;
   if (!hit) {
     if (S.mode === 'normal') { S.sel = null; S.range = null; scheduleRender(); }
@@ -1886,6 +1917,8 @@ function onScoreClick(e) {
     return;
   }
   // modo seleção
+  if (prevSpanner && !e.shiftKey && !S.rangeMode && ((S.selSpanner = prevSpanner), adjustSpannerTo(g, hit.ev.v || 0, m, t))) { S.sel = null; S.range = null; scheduleRender(); return; }
+  S.selSpanner = null;
   if ((e.shiftKey || S.rangeMode) && (S.sel || S.range)) {
     const a = S.sel ? { ...S.sel, len: lenAt(S.sel) } : S.rangeAnchor || { g: S.range.g0, m: S.range.m0, t: 0, len: 0 };
     setRangeBetween(a, { g, m, t, len: hit.ev.len });
