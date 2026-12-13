@@ -165,6 +165,7 @@ function ensureVisible(g, m) {
 // ---------- modo ----------
 function setMode(mode) {
   S.mode = mode;
+  if (mode !== 'input') S.restMode = false;
   document.body.classList.toggle('input', mode === 'input');
   if (mode === 'input') {
     if (S.sel) { S.cur = { g: S.sel.g, v: S.sel.v || 0, m: S.sel.m, t: S.sel.t }; S.voice = S.sel.v || 0; }
@@ -263,7 +264,7 @@ function enterRest() {
       const e = getEv(S.cur); e.rest = true; e.notes = [];
       S.cur = advanceInTrack(S.cur);
     } else {
-      const pos = M.writeAt(S.score, trk(S.cur.g, S.cur.v, true), S.cur.m, S.cur.t, { rest: true, dur: S.dur, dots: S.dots, notes: [] });
+      const pos = M.writeAt(S.score, trk(S.cur.g, S.cur.v, true), S.cur.m, S.cur.t, { rest: true, keep: true, dur: S.dur, dots: S.dots, notes: [] });
       S.cur = normalizeCursor(pos);
     }
     S.last = null;
@@ -1436,7 +1437,9 @@ $('#dlgProps').addEventListener('close', () => {
 }
 
 // ---------- paletas (como no MuseScore) ----------
+const REST_DURS = [[1920, 'Pausa de semibreve'], [960, 'Pausa de mínima'], [480, 'Pausa de semínima'], [240, 'Pausa de colcheia'], [120, 'Pausa de semicolcheia'], [60, 'Pausa de fusa']];
 const PALETTES = [
+  { name: 'Pausas', items: REST_DURS.map(([d, n]) => ['rest:' + d, '', n + ' (no modo Notas entra no cursor; com nota selecionada, troca por pausa)']) },
   { name: 'Quiálteras', items: [['tup:3', '3', 'Tercina (Ctrl+3)'], ['tup:2', '2', 'Duína (Ctrl+2)'], ['tup:4', '4', 'Quartina (Ctrl+4)'], ['tup:5', '5', 'Quintina (Ctrl+5)'], ['tup:6', '6', 'Sextina (Ctrl+6)']] },
   { name: 'Articulações', items: [['art:stacc', '•', 'Staccato (Shift+S)'], ['art:stacciss', '▾', 'Staccatissimo'], ['art:ten', '–', 'Tenuto (Shift+N)'], ['art:acc', '>', 'Acento (Shift+V)'], ['art:marc', '^', 'Marcato (Shift+O)'], ['art:ferm', '𝄐', 'Fermata'], ['art:up', 'V', 'Arco para cima'], ['art:down', '⊓', 'Arco para baixo']] },
   { name: 'Ornamentos', items: [['art:tr', 'tr', 'Trinado'], ['art:mord', 'mord.', 'Mordente'], ['art:prall', 'prall', 'Mordente superior'], ['art:turn', '∽', 'Grupeto'], ['trem:1', '/', 'Tremolo (1 traço)'], ['trem:2', '//', 'Tremolo (2 traços)'], ['trem:3', '///', 'Tremolo (3 traços)'], ['arp', '⌇', 'Arpejo']] },
@@ -1473,7 +1476,8 @@ function buildPalettes() {
       b.className = 'pal' + (label.length > 4 ? ' wide' : '');
       b.dataset.pal = id;
       b.title = title;
-      b.textContent = label;
+      if (id.startsWith('rest:')) { b.innerHTML = restIcon(+id.slice(5)); b.setAttribute('aria-label', title); }
+      else b.textContent = label;
       grid.appendChild(b);
     });
     d.appendChild(grid);
@@ -1484,6 +1488,7 @@ function runPalette(id) {
   const [k, arg] = id.split(/:(.*)/s);
   switch (k) {
     case 'tup': return tuplet(+arg);
+    case 'rest': return paletteRest(+arg);
     case 'art': return toggleArt(arg);
     case 'trem': return setEvProp('trem', +arg);
     case 'arp': return setEvProp('arp', true);
@@ -1578,7 +1583,14 @@ const CMD = {
   pianoRight: () => { S.pianoBase = Math.min(84, S.pianoBase + 12); buildPiano(); },
   toggleInput: () => setMode(S.mode === 'input' ? 'normal' : 'input'),
   dot: toggleDot,
-  rest: () => { if (S.mode === 'input') enterRest(); else deleteSel(); },
+  rest: () => {
+    // com notas selecionadas (fora do modo Notas): vira pausa, como no MuseScore
+    if (S.mode !== 'input' && (S.sel || S.range)) { deleteSel(); return; }
+    if (S.mode !== 'input') setMode('input');
+    S.restMode = !S.restMode;
+    toast(S.restMode ? 'Modo pausa: toque na pauta para colocar pausas da duração escolhida. Toque de novo em 𝄽 para voltar às notas.' : 'Modo pausa desligado: o toque volta a colocar notas', 3500);
+    updateUI();
+  },
   tie,
   chordMode: () => { S.chord = !S.chord; updateUI(); toast(S.chord ? 'Acorde: as próximas notas são empilhadas na última' : 'Acorde desligado'); },
   octUp: () => shiftPitch(12, true), octDown: () => shiftPitch(-12, true),
@@ -1607,6 +1619,37 @@ function setZoom(z) {
 }
 
 // ---------- interface ----------
+// Desenho das pausas (semibreve, mínima, semínima, colcheia, semicolcheia, fusa)
+function restIcon(dur) {
+  const lines = '<g stroke="currentColor" stroke-width="0.8" opacity=".35">' + [8, 13, 18, 23, 28].map((y) => `<line x1="2" x2="30" y1="${y}" y2="${y}"/>`).join('') + '</g>';
+  let g;
+  if (dur >= 1920) g = '<rect x="10" y="13" width="12" height="3.5" fill="currentColor"/>';
+  else if (dur >= 960) g = '<rect x="10" y="14.5" width="12" height="3.5" fill="currentColor"/>';
+  else if (dur >= 480) g = '<path transform="translate(4 2)" d="M11 5 L16 11 L12 15 L16 21 C12 19 10 22 14 26 C8 23 9 17 13 18 L9 13 L13 9 Z" fill="currentColor"/>';
+  else {
+    const flags = dur >= 240 ? 1 : dur >= 120 ? 2 : 3;
+    g = `<line x1="${19 + flags}" y1="11" x2="${13}" y2="${27 + (flags - 1) * 2}" stroke="currentColor" stroke-width="1.6"/>`;
+    for (let i = 0; i < flags; i++) g += `<circle cx="${13 + i * -1.2}" cy="${12.5 + i * 5}" r="2.4" fill="currentColor"/><path d="M${13 + i * -1.2} ${13 + i * 5} Q ${17 - i} ${15 + i * 5} ${20 + flags - i * 1.5} ${11 + i * 5}" stroke="currentColor" stroke-width="1.4" fill="none"/>`;
+  }
+  return `<svg viewBox="0 0 32 36" width="30" height="34">${lines}${g}</svg>`;
+}
+/** Pausa da paleta: no modo Notas entra no cursor; com seleção, troca a nota por uma pausa dessa duração. */
+function paletteRest(dur) {
+  if (S.mode === 'input') { S.dur = dur; S.dots = 0; enterRest(); return; }
+  if (S.range || !S.sel) {
+    if (S.range) { deleteSel(); return; }
+    toast('Toque numa nota (ou entre em Notas) para colocar a pausa');
+    return;
+  }
+  const ev = getEv(S.sel);
+  if (ev && ev.tup) { edit(() => { const e = getEv(S.sel); e.rest = true; e.notes = []; }); return; }
+  edit(() => {
+    M.writeAt(S.score, trk(S.sel.g, S.sel.v, true), S.sel.m, S.sel.t, { rest: true, keep: true, dur, dots: 0, notes: [] });
+    S.sel = { ...S.sel, n: null };
+  });
+  S.dur = dur;
+}
+
 function noteIcon(dur, rest = false) {
   if (rest) {
     return `<svg viewBox="0 0 26 30"><path d="M11 5 L16 11 L12 15 L16 21 C12 19 10 22 14 26 C8 23 9 17 13 18 L9 13 L13 9 Z" fill="currentColor"/></svg>`;
@@ -1646,6 +1689,7 @@ function updateUI() {
   $('[data-cmd="dot"]').classList.toggle('on', !!S.dots);
   $('[data-cmd="toggleInput"]').classList.toggle('on', S.mode === 'input');
   $('[data-cmd="chordMode"]').classList.toggle('on', S.chord);
+  $('#restBtn').classList.toggle('on', !!S.restMode);
   $('[data-cmd="rangeMode"]').classList.toggle('on', !!S.rangeMode);
   $('[data-cmd="togglePalettes"]').classList.toggle('on', !$('#palettePanel').hidden);
   $$('[data-acc]').forEach((b) => b.classList.toggle('on', S.alter != null && +b.dataset.acc === S.alter));
@@ -1669,7 +1713,7 @@ function updateUI() {
   const st = $('#status');
   const list = staves();
   const pos = S.mode === 'input' ? S.cur : S.sel;
-  let txt = S.mode === 'input' ? '<span class="mode-input">Entrada de notas</span>' : '<b>Seleção</b>';
+  let txt = S.mode === 'input' ? (S.restMode ? '<span class="mode-input">Entrada de pausas</span>' : '<span class="mode-input">Entrada de notas</span>') : '<b>Seleção</b>';
   if (pos && list[pos.g]) {
     const sx = list[pos.g];
     const beat = pos.t / (1920 / S.score.timeDen) + 1;
@@ -1813,6 +1857,7 @@ function onScoreClick(e) {
   if (S.mode === 'input') {
     const v = S.voice;
     S.cur = { g, v, m, t };
+    if (S.restMode) { enterRest(); return; } // modo pausa: o toque coloca uma pausa
     const p = applyAlter(pitchFromY(hit.box.clef, hit.box.top, pt.y, hit.box.fifths));
     if (e.shiftKey || S.chord) {
       const ev = getEv(S.cur);

@@ -24,6 +24,8 @@ export interface Grace {
 
 /** Nota, acorde ou pausa. Durações em ticks (semínima = 480). */
 export interface NoteEvent {
+  /** pausa escrita pelo usuário: não é juntada numa pausa de compasso (como no MuseScore) */
+  keep?: boolean;
   rest: boolean;
   /** Figura base em ticks (1920 = semibreve); numa pausa de compasso, o tamanho do compasso. */
   dur: number;

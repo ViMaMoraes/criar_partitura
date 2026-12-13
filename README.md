@@ -52,6 +52,12 @@ A entrada de notas segue o jeito do MuseScore: modo **N**, letras **A–G**, dur
 
 Com um teclado Bluetooth (como o Book Cover Keyboard) todos os atalhos do MuseScore funcionam. Veja **Arquivo → Atalhos e ajuda**.
 
+## Pausas
+
+- **Botão 𝄽 (modo pausa):** liga a entrada de pausas; cada toque na pauta coloca uma pausa da duração escolhida. Toque de novo para voltar às notas. A tecla **0** coloca uma pausa no cursor.
+- **Paleta Pausas:** semibreve até fusa. No modo Notas entra no cursor; com uma nota selecionada, troca a nota pela pausa.
+- As pausas que você escreve ficam como estão (não são juntadas numa pausa de compasso), como no MuseScore.
+
 ## Impressão e visualização de página
 
 - **📄 Visualização de página:** mostra a grade ou a parte exatamente como vai sair na folha A4; o botão **⚙** ao lado abre os ajustes: o **tamanho da pauta**, os **compassos por linha** e o **espaço entre linhas** (e quantas páginas ficou).

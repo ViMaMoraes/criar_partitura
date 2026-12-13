@@ -271,7 +271,7 @@ const clone = <T>(o: T): T => JSON.parse(JSON.stringify(o));
 
 // Se o compasso inteiro virou pausa: voz 1 usa pausa de compasso; vozes 2–4 somem.
 function normalizeMeasure(_score: Pick<Score, 'timeNum' | 'timeDen'>, measure: Measure, extra = false): Measure {
-  if (measure.length && measure.every((e) => e.rest && !e.dyn && !e.harm && !e.text && !e.tup)) {
+  if (measure.length && measure.every((e) => e.rest && !e.keep && !e.dyn && !e.harm && !e.text && !e.tup)) {
     const len = measure.reduce((a, e) => a + evLen(e), 0);
     if (extra) measure.splice(0, measure.length);
     else measure.splice(0, measure.length, restOfLen(Math.round(len)));
