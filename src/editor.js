@@ -1786,6 +1786,9 @@ function updateUI() {
   $('[data-cmd="toggleInput"]').classList.toggle('on', S.mode === 'input');
   $('[data-cmd="chordMode"]').classList.toggle('on', S.chord);
   $('#restBtn').classList.toggle('on', !!S.restMode);
+  // lixeira (tablet): ativa quando há algo para apagar
+  const canDel = S.mode === 'input' ? !!S.last : !!(S.sel || S.range || S.selSpanner);
+  $('#btnDelete').disabled = !canDel;
   $('#slurBtn').classList.toggle('on', !!S.openSpanner);
   $('[data-cmd="rangeMode"]').classList.toggle('on', !!S.rangeMode);
   $('[data-cmd="togglePalettes"]').classList.toggle('on', !$('#palettePanel').hidden);

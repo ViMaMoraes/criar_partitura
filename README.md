@@ -68,6 +68,11 @@ Com um teclado Bluetooth (como o Book Cover Keyboard) todos os atalhos do MuseSc
 - A ligadura desvia das notas e das hastes; o crescendo/diminuendo vai do começo da 1ª nota até o fim da última (não passa do compasso).
 - Vale igual para 8va, pedal e glissando (selecionar notas e tocar de novo ajusta).
 
+## Apagar no tablet
+
+- Botão **🗑** no topo (ao lado de desfazer/refazer): apaga o que está selecionado — nota (vira pausa), trecho de notas/compassos, ligadura ou crescendo. No modo Notas, apaga a última nota. É o mesmo que a tecla Del.
+- Para tirar uma articulação ou dinâmica, selecione a nota e toque de novo no mesmo símbolo da paleta.
+
 ## Barras de colcheia
 
 - **Automático, como no MuseScore:** em 4/4 e 2/2 as colcheias se juntam de 4 em 4 (meio compasso) e por tempo quando há semicolcheias; em 2/4 e 3/4 o compasso todo; em 6/8, 9/8, 12/8 por tempo pontuado. Tercinas ficam com a barra delas.

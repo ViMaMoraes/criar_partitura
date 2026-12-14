@@ -34,6 +34,8 @@ const ART = { stacc: 'a.', acc: 'a>', ten: 'a-', marc: 'a^', ferm: 'a@a', stacci
 const ORN = { tr: 'tr', mord: 'mordent', prall: 'mordent_inverted', turn: 'turn' };
 // sempre acima da pauta (como no MuseScore): fermata, arcadas e marcato
 const ALWAYS_ABOVE = new Set(['ferm', 'up', 'down', 'marc']);
+// glifos para desenhar uma marca acima do "3" da quiáltera
+const ABOVE_GLYPH = { up: 'stringsUpBow', down: 'stringsDownBow', ferm: 'fermataAbove', marc: 'articMarcatoAbove', tr: 'ornamentTrill', mord: 'ornamentShortTrill', prall: 'ornamentMordent', turn: 'ornamentTurn' };
 export const VOICE_COLORS = ['#1a73e8', '#0f9d58', '#e67c00', '#9334e6'];
 const SEL = VOICE_COLORS[0];
 const SVGNS = 'http://www.w3.org/2000/svg';
@@ -231,6 +233,7 @@ export function renderScore(el, score, opts) {
         if (ev.diagram) diag = true;
         if (ev.harm || ev.text) top = Math.max(top, 34);
         if ((ev.art && ev.art.length) || ev.fing || ev.tie) { top = Math.max(top, 20); bot = Math.max(bot, 20); }
+        if (ev.tup) { top = Math.max(top, (ev.art && ev.art.length ? 50 : 32)); bot = Math.max(bot, 30); } // número da quiáltera (e marcas acima dele)
         if (ev.rest || !ev.notes || !ev.notes.length) continue;
         const ns = [...ev.notes, ...(ev.grace || []).flatMap((gr) => gr.notes || [])];
         const ys = ns.map((n) => (topLine - (n.oct * 7 + (DIA[n.step] ?? 0))) * 5); // y abaixo da linha de cima
@@ -477,7 +480,7 @@ export function renderScore(el, score, opts) {
         const staffVoices = [];
         const items = [];
         vlist.forEach(({ v, meas }) => {
-          const pendingArts = [];
+          const pendingArts = [], deferredTop = [];
           const evs = eventsWithTicks(meas);
           const dir = multi ? (v % 2 === 0 ? 1 : -1) : 0;
           const notes = evs.map(({ ev, t }) => {
@@ -498,6 +501,7 @@ export function renderScore(el, score, opts) {
                 accState[kk] = q.alter;
               });
               (ev.art || []).forEach((a) => {
+                if (ev.tup && (ALWAYS_ABOVE.has(a) || ORN[a])) { deferredTop.push({ n, a, tupId: ev.tup.id }); return; }
                 if (ART[a]) {
                   const art = new vf.Articulation(ART[a]);
                   if (ALWAYS_ABOVE.has(a)) art.setPosition(vf.Modifier.Position.ABOVE);
@@ -529,9 +533,10 @@ export function renderScore(el, score, opts) {
           });
           // quiálteras
           const groups = {};
+          const voiceTuplets = [];
           evs.forEach(({ ev }, i) => { if (ev.tup) (groups[ev.tup.id] = groups[ev.tup.id] || { tup: ev.tup, notes: [] }).notes.push(notes[i]); });
           Object.values(groups).forEach((gp) => {
-            try { allTuplets.push(new vf.Tuplet(gp.notes, { num_notes: gp.tup.n, notes_occupied: gp.tup.of, bracketed: true, location: dir < 0 ? -1 : 1 })); } catch (e) { /* ignora */ }
+            try { const tp = new vf.Tuplet(gp.notes, { num_notes: gp.tup.n, notes_occupied: gp.tup.of, bracketed: true, location: dir < 0 ? -1 : 1 }); tp._mv = gp.tup.id; allTuplets.push(tp); voiceTuplets.push(tp); } catch (e) { /* ignora */ }
           });
           const [tn, td] = timeAt(score, m);
           const voice = new vf.Voice({ num_beats: tn, beat_value: td }).setMode(vf.Voice.Mode.SOFT);
@@ -586,6 +591,21 @@ export function renderScore(el, score, opts) {
             else { let sd = 1; try { sd = n.getStemDirection(); } catch (e) { /* noop */ } up = sd < 0; }
             art.setPosition(up ? vf.Modifier.Position.ABOVE : vf.Modifier.Position.BELOW);
           }
+          // quiálteras: o "3" fica do lado da haste (como no MuseScore)
+          for (const tp of voiceTuplets) {
+            let upSide;
+            if (dir) upSide = dir > 0;
+            else { let sum = 0; tp.notes.forEach((nn) => { try { sum += nn.isRest() ? 0 : nn.getStemDirection(); } catch (e) { /* noop */ } }); upSide = sum >= 0; }
+            tp.setTupletLocation(upSide ? 1 : -1);
+            tp._top = upSide;
+          }
+          // marcas "sempre em cima" em notas de quiáltera: se o "3" está embaixo, vão normalmente; se está em cima, vão acima dele
+          for (const d of deferredTop) {
+            const tp = voiceTuplets.find((x) => x._mv === d.tupId);
+            if (tp && tp._top) { (tp._above = tp._above || []).push(d); continue; }
+            if (ART[d.a]) { const art = new vf.Articulation(ART[d.a]); art.setPosition(vf.Modifier.Position.ABOVE); d.n.addModifier(art, 0); }
+            else if (ORN[d.a]) d.n.addModifier(new vf.Ornament(ORN[d.a]), 0);
+          }
           staffVoices.push(voice);
           items.push({ v, notes, evs });
         });
@@ -627,7 +647,21 @@ export function renderScore(el, score, opts) {
       allVoices.forEach(({ vo, li }) => { if (li >= 0) vo.draw(ctx, vstaves[li]); });
       tabDraw.forEach(({ tv, ts }) => tv.draw(ctx, ts));
       allBeams.forEach((b) => b.setContext(ctx).draw());
-      allTuplets.forEach((t) => t.setContext(ctx).draw());
+      allTuplets.forEach((t) => {
+        t.setContext(ctx).draw();
+        // marcas acima do "3"
+        (t._above || []).forEach((d, k) => {
+          try {
+            const code = ABOVE_GLYPH[d.a];
+            if (!code) return;
+            const gl = new vf.Glyph(code, 36);
+            const w = gl.getMetrics().width || 10;
+            const cx = d.n.getAbsoluteX() + d.n.getGlyphWidth() / 2;
+            const same = t._above.filter((o, j) => j < k && o.n === d.n).length;
+            gl.render(ctx, cx - w / 2, t.y_pos - 7 - same * 14);
+          } catch (e) { /* noop */ }
+        });
+      });
 
       // respiração, cesura, diagramas de acorde e baixo cifrado (desenhados à parte)
       perStaff.forEach(({ items, li }) => {
