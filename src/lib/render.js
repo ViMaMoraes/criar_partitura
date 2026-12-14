@@ -32,6 +32,8 @@ const TOP_DIA = { treble: 38, treble8: 38, bass: 26, alto: 32, tenor: 30, percus
 const ACC = { '-2': 'bb', '-1': 'b', 0: 'n', 1: '#', 2: '##' };
 const ART = { stacc: 'a.', acc: 'a>', ten: 'a-', marc: 'a^', ferm: 'a@a', stacciss: 'av', up: 'a|', down: 'am' };
 const ORN = { tr: 'tr', mord: 'mordent', prall: 'mordent_inverted', turn: 'turn' };
+// sempre acima da pauta (como no MuseScore): fermata, arcadas e marcato
+const ALWAYS_ABOVE = new Set(['ferm', 'up', 'down', 'marc']);
 export const VOICE_COLORS = ['#1a73e8', '#0f9d58', '#e67c00', '#9334e6'];
 const SEL = VOICE_COLORS[0];
 const SVGNS = 'http://www.w3.org/2000/svg';
@@ -475,6 +477,7 @@ export function renderScore(el, score, opts) {
         const staffVoices = [];
         const items = [];
         vlist.forEach(({ v, meas }) => {
+          const pendingArts = [];
           const evs = eventsWithTicks(meas);
           const dir = multi ? (v % 2 === 0 ? 1 : -1) : 0;
           const notes = evs.map(({ ev, t }) => {
@@ -497,7 +500,8 @@ export function renderScore(el, score, opts) {
               (ev.art || []).forEach((a) => {
                 if (ART[a]) {
                   const art = new vf.Articulation(ART[a]);
-                  if (a === 'ferm' || a === 'up' || a === 'down') art.setPosition(vf.Modifier.Position.ABOVE);
+                  if (ALWAYS_ABOVE.has(a)) art.setPosition(vf.Modifier.Position.ABOVE);
+                  else pendingArts.push({ n, art, dir }); // lado definido depois das barras (que podem virar a haste)
                   n.addModifier(art, 0);
                 } else if (ORN[a]) n.addModifier(new vf.Ornament(ORN[a]), 0);
               });
@@ -574,6 +578,14 @@ export function renderScore(el, score, opts) {
               }
             }
           } catch (e) { /* sem barras de colcheia */ }
+          // acento, staccato, tenuto…: do lado da cabeça da nota (oposto à haste), como no MuseScore;
+          // com duas vozes, cada voz fica do seu lado (voz de cima em cima, voz de baixo embaixo)
+          for (const { n, art, dir } of pendingArts) {
+            let up;
+            if (dir) up = dir > 0;
+            else { let sd = 1; try { sd = n.getStemDirection(); } catch (e) { /* noop */ } up = sd < 0; }
+            art.setPosition(up ? vf.Modifier.Position.ABOVE : vf.Modifier.Position.BELOW);
+          }
           staffVoices.push(voice);
           items.push({ v, notes, evs });
         });
