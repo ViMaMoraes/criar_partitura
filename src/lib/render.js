@@ -536,16 +536,43 @@ export function renderScore(el, score, opts) {
             const bcfg = { groups: vf.Beam.getDefaultBeamGroups(timeStrAt(m)) };
             if (multi) bcfg.maintain_stem_directions = true;
             if (evs.some((x) => x.ev.stem)) bcfg.maintain_stem_directions = true;
-            // quebras manuais: "start" começa uma barra nova; "none" fica sem barra
-            let seg = [];
-            const flush = () => { if (seg.length > 1) allBeams.push(...vf.Beam.generateBeams(seg, bcfg)); seg = []; };
+            // Agrupamento como no MuseScore: 4/4 e 2/2 juntam colcheias por meio compasso (por tempo se houver
+            // semicolcheias); 2/4 e 3/4 juntam o compasso; compostos (6/8…) por tempo pontuado.
+            // Manual: "start" começa barra nova, "join" junta com a anterior, "end" termina, "none" sem barra.
+            const L = measureLenAt(score, m);
+            const unit = td === 8 && tn % 3 === 0 && tn > 3 ? 720 : (tn === 4 && td === 4) || (tn === 2 && td === 2) ? 960 : (tn === 2 || tn === 3) && td === 4 ? L : 1920 / td;
+            const beamable = (x) => !x.ev.rest && !x.ev.mr && x.ev.dur <= 240;
+            const groupsB = [];
+            let cur = [];
+            const close = () => { if (cur.length) groupsB.push(cur); cur = []; };
             evs.forEach((x, i) => {
-              if (x.ev.mr || x.ev.beam === 'none') { flush(); return; }
-              if (x.ev.beam === 'start') flush();
-              seg.push(notes[i]);
-              if (x.ev.beam === 'end') flush();
+              const ev = x.ev;
+              if (!beamable(x) || ev.beam === 'none') { close(); return; }
+              const prev = cur[cur.length - 1];
+              const join = ev.beam === 'join';
+              let brk = !prev || ev.beam === 'start';
+              if (!brk && !join) {
+                if (Math.floor((x.t + 0.5) / unit) !== Math.floor((prev.x.t + 0.5) / unit)) brk = true; // passou do grupo
+                if ((ev.tup && ev.tup.id) !== (prev.x.ev.tup && prev.x.ev.tup.id)) brk = true; // quiáltera fica sozinha
+              }
+              if (brk) close();
+              cur.push({ x, i });
+              if (ev.beam === 'end') close();
             });
-            flush();
+            close();
+            for (const gp of groupsB) {
+              // meio compasso com semicolcheias (ou menores): separa por tempo, como no MuseScore
+              let parts = [gp];
+              if (unit > 1920 / td && !gp.some((y) => y.x.ev.beam === 'join') && gp.some((y) => y.x.ev.dur < 240 && !y.x.ev.tup)) {
+                const byBeat = {};
+                gp.forEach((y) => { const k = Math.floor((y.x.t + 0.5) / (1920 / td)); (byBeat[k] = byBeat[k] || []).push(y); });
+                parts = Object.values(byBeat);
+              }
+              for (const pg of parts) {
+                if (pg.length < 2) continue;
+                try { allBeams.push(...vf.Beam.generateBeams(pg.map((y) => notes[y.i]), { ...bcfg, groups: [new vf.Fraction(8, 1)] })); } catch (e) { /* noop */ }
+              }
+            }
           } catch (e) { /* sem barras de colcheia */ }
           staffVoices.push(voice);
           items.push({ v, notes, evs });

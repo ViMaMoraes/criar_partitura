@@ -68,6 +68,12 @@ Com um teclado Bluetooth (como o Book Cover Keyboard) todos os atalhos do MuseSc
 - A ligadura desvia das notas e das hastes; o crescendo/diminuendo vai do começo da 1ª nota até o fim da última (não passa do compasso).
 - Vale igual para 8va, pedal e glissando (selecionar notas e tocar de novo ajusta).
 
+## Barras de colcheia
+
+- **Automático, como no MuseScore:** em 4/4 e 2/2 as colcheias se juntam de 4 em 4 (meio compasso) e por tempo quando há semicolcheias; em 2/4 e 3/4 o compasso todo; em 6/8, 9/8, 12/8 por tempo pontuado. Tercinas ficam com a barra delas.
+- **Juntar:** selecione as notas (primeira nota, Faixa, última) e toque em **Juntar** (paleta Barras de colcheia): ficam numa barra só.
+- Também: ♫| começa barra nova, ♫♫ junta com a anterior, |♫ termina, ♪ ♪ sem barra, **Auto** volta ao automático (numa faixa, limpa todas).
+
 ## Pausas
 
 - **Botão 𝄽 (modo pausa):** liga a entrada de pausas; cada toque na pauta coloca uma pausa da duração escolhida. Toque de novo para voltar às notas. A tecla **0** coloca uma pausa no cursor.

@@ -1535,7 +1535,7 @@ const PALETTES = [
   { name: 'Barras de compasso', items: [['bar:double', '‖', 'Barra dupla'], ['bar:final', '𝄂', 'Barra final'], ['brk', '↵', 'Quebra de linha antes do compasso']] },
   { name: 'Claves', items: [['clef:treble', '𝄞', 'Clave de Sol'], ['clef:bass', '𝄢', 'Clave de Fá'], ['clef:alto', '𝄡³', 'Clave de Dó (3ª linha)'], ['clef:tenor', '𝄡⁴', 'Clave de Dó (4ª linha)'], ['clef:treble8', '𝄞₈', 'Clave de Sol 8vb'], ['clef:percussion', '𝄥', 'Percussão']] },
   { name: 'Armaduras e andamento', items: [['key', '♯♭', 'Mudança de tonalidade…'], ['txt:tempoText', 'Allegro', 'Texto de andamento…'], ['txt:bpm', '♩=', 'Metrônomo…']] },
-  { name: 'Barras de colcheia', items: [['beam:start', '♫|', 'Começar barra nesta nota'], ['beam:end', '|♫', 'Terminar barra nesta nota'], ['beam:none', '♪ ♪', 'Sem barra (colcheias separadas)'], ['beam:auto', 'Auto', 'Barras automáticas']] },
+  { name: 'Barras de colcheia', items: [['beamJoin', 'Juntar', 'Juntar as notas selecionadas numa barra só (ex.: 4 colcheias)'], ['beam:start', '♫|', 'Começar barra nesta nota'], ['beam:join', '♫♫', 'Juntar esta nota com a anterior'], ['beam:end', '|♫', 'Terminar barra nesta nota'], ['beam:none', '♪ ♪', 'Sem barra (colcheias separadas)'], ['beam:auto', 'Auto', 'Barras automáticas (como no MuseScore)']] },
   { name: 'Haste e grafia', items: [['stem', '↕', 'Inverter haste (X)'], ['respell', '♯⇄♭', 'Trocar grafia / enarmonia (J)'], ['transpose', 'Transp.', 'Transpor… (para um tom ou intervalo)']] },
   { name: 'Texto', items: [['txt:text', 'Texto', 'Texto de expressão (Ctrl+T)'], ['txt:reh', '[A]', 'Marca de ensaio (Ctrl+M)'], ['txt:lyric', 'Letra', 'Letra (Ctrl+L)'], ['txt:harm', 'C7', 'Cifra (Ctrl+K)'], ['txt:fing', '1 2', 'Dedilhado']] },
 ];
@@ -1608,7 +1608,19 @@ function runPalette(id) {
     case 'clef': return setClefChange(arg);
     case 'key': return openKeyChange();
     case 'txt': return openText(arg);
-    case 'beam': return setEvProp('beam', arg === 'auto' ? null : arg);
+    case 'beam': {
+      // "Auto" numa faixa limpa as barras manuais de todas as notas
+      if (arg === 'auto' && S.range) { const list = targets(false); edit(() => list.forEach((p) => { const e = getEv(p); if (e) delete e.beam; })); return null; }
+      return setEvProp('beam', arg === 'auto' ? null : arg);
+    }
+    case 'beamJoin': {
+      // notas selecionadas numa barra só: a 1ª começa, as outras juntam
+      const all = targets(true);
+      const list = all.filter((p) => (p.v || 0) === ((all[0] || {}).v || 0));
+      if (list.length < 2) return toast('Selecione as notas que vão ficar juntas (toque na primeira, Faixa, toque na última)');
+      edit(() => list.forEach((p, i) => { const e = getEv(p); if (e) e.beam = i === 0 ? 'start' : i === list.length - 1 ? 'end' : 'join'; }));
+      return toast(`${list.length} notas numa barra só`);
+    }
     case 'stem': return flipStem();
     case 'drum': return drumPiece(arg);
     case 'tab': {
